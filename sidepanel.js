@@ -13,6 +13,8 @@ import { DEFAULT_MINUTES, newSession, formatClock, remainingMs, logPrompt, parse
 import { TRACE_SCHEMA, traceSystemPrompt, tracePrompt, parseTrace, traceSummary, renderTrace } from "./visualize.js";
 import { recordActivity, tagSummary, PLAN_SCHEMA, PLAN_SYSTEM, planPrompt, parsePlan, renderBars, renderPlan } from "./profile.js";
 import { customProblem, fetchViaProxy, parseSlugInput } from "./web.js";
+import { Retriever, buildQuery, formatContext, sectionsFor, loadOrBuildVectors, embedTexts } from "./rag.js";
+import { PATTERNS } from "./kb.js";
 
 // Outside the extension (GitHub Pages, or a local server) the same UI runs as a web app:
 // problems are loaded by URL through an optional proxy or pasted, and a code box stands in for the editor.
@@ -40,13 +42,14 @@ const store = {
 const state = {
   settings: {
     provider: "auto", apiKey: "", model: "", level: "beginner", lang: "auto",
-    useSubmissions: true, useMemory: true, proxyUrl: "", theme: "dark",
+    useSubmissions: true, useMemory: true, useRag: true, proxyUrl: "", theme: "dark",
   },
   tabId: null, slug: null, problem: null, problemText: "",
   history: [], hintLevel: 1, editorLang: null, controller: null, loading: false,
   view: "tutor", // "tutor" | "practice" | "profile"
   practice: newSession(),
   activity: {}, plan: null, memory: "", stats: null, statsLoading: false,
+  retriever: new Retriever(), ragFailed: false,
 };
 
 const inPractice = () => state.view === "practice";
@@ -94,6 +97,32 @@ function addToolChip(bubble, text, kind) {
   return chip;
 }
 
+// "Sources" line under an answer: the knowledge-base notes that were retrieved for it.
+function addSources(bubble, sources) {
+  const box = document.createElement("details");
+  box.className = "sources";
+  const names = [...new Set(sources.map((s) => s.pattern.replace(/\s*\(.*\)$/, "")))];
+  const sum = document.createElement("summary");
+  sum.append(
+    Object.assign(document.createElement("span"), { className: "sources-label", textContent: `${sources.length} sources` }),
+    Object.assign(document.createElement("span"), { className: "sources-names", textContent: names.join(" · ") })
+  );
+  box.append(sum);
+  const list = document.createElement("ol");
+  for (const s of sources) {
+    const li = document.createElement("li");
+    li.append(
+      Object.assign(document.createElement("b"), { textContent: `${s.pattern} · ${s.section}` }),
+      Object.assign(document.createElement("p"), { textContent: s.text.replace(/^[^:]*:\s*/, "") }),
+      Object.assign(document.createElement("span"), { className: "via", textContent: `matched by ${(s.via || []).join(" + ")}` })
+    );
+    list.append(li);
+  }
+  box.append(list);
+  bubble.after(box);
+  return box;
+}
+
 // Chips sit right before their answer; remove them when that answer fails.
 function removeChipsBefore(bubble) {
   while (bubble.previousElementSibling && bubble.previousElementSibling.classList.contains("tool-chip")) {
@@ -113,6 +142,7 @@ function renderHistory() {
       $("chat").appendChild(el);
     } else {
       el = addBubble(m.role, m.role === "user" ? m.label || m.text : m.text);
+      if (m.sources && m.sources.length) addSources(el, m.sources);
     }
     for (const t of m.tools || []) addToolChip(el, t.text, t.kind);
   }
@@ -364,7 +394,38 @@ function canSend() {
 
 // useTools: let the model look up the user's past submissions first (agent step).
 // Returns true when an answer was received.
-async function send(text, label, useTools = false) {
+// ---------------- retrieval (RAG) ----------------
+const ragOn = () => state.settings.useRag !== false;
+const semanticOn = () => ragOn() && resolveProvider(state.settings) === "gemini" && !!state.settings.apiKey && !state.ragFailed;
+
+// Builds (once) and caches the embedding index. Failures fall back to keyword search for this session.
+async function ensureVectors() {
+  if (!semanticOn() || state.retriever.vectors) return;
+  try {
+    state.retriever.attachVectors(await loadOrBuildVectors({ store, apiKey: state.settings.apiKey, chunks: state.retriever.chunks }));
+  } catch (e) {
+    state.ragFailed = true;
+    console.warn("Semantic search unavailable, using keyword search:", e.message);
+  }
+}
+
+// Returns { context, sources } for a request. question: what is being asked; mode/hintLevel limit spoilers.
+async function retrieve({ question, mode, hintLevel, tags, k = 4 }) {
+  if (!ragOn()) return { context: "", sources: [] };
+  await ensureVectors();
+  const query = state.problem ? buildQuery({ problem: state.problem, problemText: state.problemText, question }) : question;
+  let queryVector = null;
+  if (state.retriever.vectors) {
+    try {
+      [queryVector] = await embedTexts({ apiKey: state.settings.apiKey, texts: [query.slice(0, 2000)], taskType: "RETRIEVAL_QUERY" });
+    } catch { /* keyword + tags still work */ }
+  }
+  const problemTags = tags || (state.problem ? (state.problem.topicTags || []).map((t) => t.name) : []);
+  const hits = state.retriever.search({ query, tags: problemTags, queryVector, k, sections: sectionsFor(mode, hintLevel) });
+  return formatContext(hits);
+}
+
+async function send(text, label, useTools = false, rag = {}) {
   if (!canSend()) return false;
   const practice = inPractice();
   if (practice && state.practice.status !== "running") {
@@ -384,6 +445,7 @@ async function send(text, label, useTools = false) {
   const withTools = useTools && toolsAllowed();
   const chips = [];
   const memory = state.settings.useMemory !== false ? state.memory : "";
+  let sources = [];
 
   let latest = "", queued = false;
   const onText = (t) => {
@@ -399,11 +461,13 @@ async function send(text, label, useTools = false) {
   };
 
   try {
+    const found = await retrieve({ question: rag.question || text, mode: rag.mode, hintLevel: rag.hintLevel });
+    sources = found.sources;
     const full = await chat({
       settings: state.settings,
       system: practice
-        ? practiceSystemPrompt(state.problem, state.problemText, withTools)
-        : systemPrompt(state.problem, state.problemText, state.settings.level, withTools, memory),
+        ? practiceSystemPrompt(state.problem, state.problemText, withTools, found.context)
+        : systemPrompt(state.problem, state.problemText, state.settings.level, withTools, memory, found.context),
       history: history.slice(-MAX_HISTORY).map(({ role, text }) => ({ role, text })),
       onText,
       signal: state.controller.signal,
@@ -412,7 +476,8 @@ async function send(text, label, useTools = false) {
       onProgress: progressTo(bubble),
     });
     renderMarkdown(bubble, full);
-    history.push({ role: "model", text: full, tools: chips });
+    if (sources.length) addSources(bubble, sources);
+    history.push({ role: "model", text: full, tools: chips, sources });
     await saveChat();
     return true;
   } catch (e) {
@@ -420,7 +485,7 @@ async function send(text, label, useTools = false) {
     if (e.name === "AbortError" && latest) {
       const partial = latest + "\n\n> *Stopped.*";
       renderMarkdown(bubble, partial);
-      history.push({ role: "model", text: partial, tools: chips });
+      history.push({ role: "model", text: partial, tools: chips, sources });
       await saveChat();
     } else {
       removeChipsBefore(bubble);
@@ -492,21 +557,21 @@ async function runMode(mode) {
   switch (mode) {
     case "understand":
     case "logic":
-      return send(MODES[mode].prompt(), MODES[mode].label);
+      return send(MODES[mode].prompt(), MODES[mode].label, false, { mode, question: MODES[mode].label });
     case "hint": {
       if (state.hintLevel > 4) return showError("You've used all 4 hints. Try Build logic for the full reasoning.");
       const n = state.hintLevel;
       state.hintLevel++;
       updateHintButton();
-      const ok = await send(MODES.hint.prompt(n), MODES.hint.label(n), true);
+      const ok = await send(MODES.hint.prompt(n), MODES.hint.label(n), true, { mode: "hint", hintLevel: n, question: "hint key observation" });
       if (!ok) { state.hintLevel = n; updateHintButton(); } // give the hint back if it didn't arrive
       else await logActivity("hint", n);
       return saveChat();
     }
     case "topics":
-      return send(MODES.topics.prompt(langName(lang)), MODES.topics.label);
+      return send(MODES.topics.prompt(langName(lang)), MODES.topics.label, false, { mode, question: "topics concepts interview traps pitfalls" });
     case "code": {
-      const ok = await send(MODES.code.prompt(langName(lang), starterSnippet(state.problem, lang)), `${MODES.code.label} (${langName(lang)})`);
+      const ok = await send(MODES.code.prompt(langName(lang), starterSnippet(state.problem, lang)), `${MODES.code.label} (${langName(lang)})`, false, { mode, question: "approach pitfalls" });
       if (ok) await logActivity("code");
       return;
     }
@@ -519,7 +584,7 @@ async function runMode(mode) {
       }
       if (LANGS[ed.lang]) state.editorLang = ed.lang;
       updateLangNote();
-      const ok = await send(MODES.review.prompt(langName(ed.lang), ed.code), MODES.review.label, true);
+      const ok = await send(MODES.review.prompt(langName(ed.lang), ed.code), MODES.review.label, true, { mode, question: `code review bugs pitfalls\n${ed.code.slice(0, 1500)}` });
       if (ok) await logActivity("review");
       return;
     }
@@ -752,10 +817,13 @@ async function generatePlan() {
   const btn = $("pf-generate");
   if (btn) btn.textContent = "Thinking about your progress…";
   try {
+    // Retrieve notes for the topics where the student needed the most help.
+    const weak = tagSummary(state.activity).sort((a, b) => b.hints + b.codes - (a.hints + a.codes)).slice(0, 4).map((t) => t.tag);
+    const found = weak.length ? await retrieve({ question: `practice problems ${weak.join(" ")}`, tags: weak, k: 5 }) : { context: "" };
     const text = await json({
       settings: state.settings,
       system: PLAN_SYSTEM,
-      prompt: planPrompt({ activity: state.activity, stats: state.stats }),
+      prompt: planPrompt({ activity: state.activity, stats: state.stats, retrieved: found.context }),
       schema: PLAN_SCHEMA,
       signal: state.controller.signal,
     });
@@ -774,6 +842,14 @@ async function generatePlan() {
 }
 
 // ---------------- settings ----------------
+function updateRagStatus() {
+  const n = state.retriever.chunks.length;
+  const how = state.retriever.vectors
+    ? "hybrid search (BM25 keywords + Gemini embeddings + topic tags)"
+    : semanticOn() ? "keyword search now; semantic search turns on with the first question" : "keyword search (BM25) + topic tags";
+  $("s-rag-status").textContent = `${PATTERNS.length} patterns, ${n} chunks. ${how}.`;
+}
+
 async function loadSettings() {
   const r = await store.get(["settings", "view", "activity", "profile:plan", "profile:memory"]);
   Object.assign(state.settings, r.settings || {});
@@ -809,6 +885,8 @@ async function openSettings() {
   $("s-lang").value = state.settings.lang;
   $("s-subs").checked = state.settings.useSubmissions !== false;
   $("s-memory").checked = state.settings.useMemory !== false;
+  $("s-rag").checked = ragOn();
+  updateRagStatus();
   $("s-proxy").value = state.settings.proxyUrl || "";
   $("s-theme").value = state.settings.theme === "light" ? "light" : "dark";
   setModelOptions([], modelName());
@@ -849,6 +927,7 @@ async function saveSettings() {
     lang: $("s-lang").value,
     useSubmissions: $("s-subs").checked,
     useMemory: $("s-memory").checked,
+    useRag: $("s-rag").checked,
     proxyUrl: $("s-proxy").value.trim().replace(/\/+$/, ""),
     theme: $("s-theme").value,
   };

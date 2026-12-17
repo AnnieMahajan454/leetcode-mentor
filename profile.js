@@ -89,7 +89,7 @@ export const PLAN_SYSTEM = `You are a DSA interview coach. From a student's real
 - "memory": 2-3 sentences a tutor should remember about this student for future problems (weak spots, habits). Plain text, no lists.
 - Be encouraging but honest. No filler.`;
 
-export function planPrompt({ activity, stats }) {
+export function planPrompt({ activity, stats, retrieved = "" }) {
   const tags = tagSummary(activity)
     .slice(0, 15)
     .map((t) => `- ${t.tag}: ${t.problems} problems, ${t.hints} hints, ${t.codes} full-code requests${t.practice.length ? `, practice scores ${t.practice.join("/")}` : ""}`)
@@ -113,7 +113,7 @@ ${recent}
 
 ## LeetCode profile
 ${lc}
-
+${retrieved ? `\n${retrieved}\nPrefer practice problems listed in these notes for the weak spots.\n` : ""}
 Return the profile JSON.`;
 }
 

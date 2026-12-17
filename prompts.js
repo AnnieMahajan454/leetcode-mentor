@@ -58,7 +58,7 @@ You can call tools that read the student's own LeetCode submissions: get_my_subm
 const memoryBlock = (memory) =>
   memory ? `\n## What you know about this student from earlier problems\n${memory}\nUse it only where it fits this problem (e.g. extra care on a known weak spot). Don't mention this note.\n` : "";
 
-export function systemPrompt(problem, problemText, level, useTools, memory) {
+export function systemPrompt(problem, problemText, level, useTools, memory, retrieved = "") {
   return `You are **LeetCode Mentor**, a patient, honest coding teacher helping a student truly understand LeetCode problems.
 
 ## How you teach
@@ -71,7 +71,7 @@ export function systemPrompt(problem, problemText, level, useTools, memory) {
 - State time and space complexity with a one-line reason.
 - ${LEVELS[level] || LEVELS.beginner}
 ${memoryBlock(memory)}${useTools ? `\n${PAST_ATTEMPTS}\n` : ""}
-${problemBlock(problem, problemText)}`;
+${problemBlock(problem, problemText)}${retrieved ? `\n\n${retrieved}` : ""}`;
 }
 
 export const MODES = {
@@ -188,7 +188,7 @@ ${code}
 // ---------- Practice mode (AI-assisted interview) ----------
 
 // The chat assistant the candidate may use during the timed round.
-export function practiceSystemPrompt(problem, problemText, useTools) {
+export function practiceSystemPrompt(problem, problemText, useTools, retrieved = "") {
   return `You are the AI coding assistant in an **AI-assisted coding interview**. The candidate is allowed to use you, like a chat assistant or Copilot, while an interviewer watches HOW they use AI.
 
 ## How you behave
@@ -198,7 +198,7 @@ export function practiceSystemPrompt(problem, problemText, useTools) {
 - Be correct. If the candidate's idea or code is wrong, say so and show a failing input (expected vs actual).
 - Markdown, short. Code in fenced blocks with a language tag.
 ${useTools ? `\n${PAST_ATTEMPTS}\n` : ""}
-${problemBlock(problem, problemText)}`;
+${problemBlock(problem, problemText)}${retrieved ? `\n\n${retrieved}` : ""}`;
 }
 
 // The interviewer who grades the finished round.

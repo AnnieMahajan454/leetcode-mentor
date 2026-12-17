@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0 (2026-12-17)
+
+### Added
+- RAG: a knowledge base of 34 original DSA pattern notes (`kb.js`, 136 chunks) and a hybrid retriever (`rag.js`) that fuses BM25, Gemini embeddings (`gemini-embedding-001`, cached in the browser) and topic-tag overlap with Reciprocal Rank Fusion.
+- Retrieved notes are added to Tutor and Practice prompts and to study-plan generation. Answers cite them as [n], and a collapsible Sources line shows each note and which retriever matched it.
+- Spoiler control: Understand and Hints 1-2 never retrieve "approach" chunks.
+- Setting "Ground answers in the pattern knowledge base (RAG)", with index status.
+- Retrieval evaluation (`npm run eval`): 30 labelled queries; keyword + tags scores Recall@3 0.97 and MRR 0.92. Unit tests check that Recall@3 stays at or above 0.9.
+
 ## 2.0.0 (2026-12-17)
 
 ### Added

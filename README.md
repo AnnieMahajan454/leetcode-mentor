@@ -1,6 +1,6 @@
 # LeetCode Mentor
 
-An AI mentor for LeetCode that teaches instead of just answering: step-by-step hints, **animated dry runs** of the solution or of *your* code, an agent that reads your past submissions, **AI-assisted mock interviews** with a scorecard, and a **personal study plan** with long-term memory of your weak spots. It runs on the Gemini API (free key) or **fully on-device** with Chrome's built-in Gemini Nano.
+An AI mentor for LeetCode that teaches instead of just answering: step-by-step hints, **animated dry runs** of the solution or of *your* code, an agent that reads your past submissions, **AI-assisted mock interviews** with a scorecard, and a **personal study plan** with long-term memory of your weak spots. Answers are grounded with **RAG** over a curated knowledge base of 34 DSA patterns, retrieved by hybrid search (BM25 + Gemini embeddings + topic tags). It runs on the Gemini API (free key) or **fully on-device** with Chrome's built-in Gemini Nano.
 
 **Live demo: [anniemahajan454.github.io/leetcode-mentor](https://anniemahajan454.github.io/leetcode-mentor/)** (click *try a sample* to see a dry run without a key)
 
@@ -13,6 +13,18 @@ An AI mentor for LeetCode that teaches instead of just answering: step-by-step h
 | Visualize: animated dry run | Agent: reads your submissions | Skill profile and study plan |
 |---|---|---|
 | ![Animated dry run](assets/visualize.png) | ![Tutor with tool-call chips](assets/tutor-agent.png) | ![Skill profile](assets/profile.png) |
+
+## What's new in 2.1: RAG
+
+- **Knowledge base.** [kb.js](kb.js) holds original notes on 34 DSA patterns (hash map lookup, sliding window, monotonic stack, binary search on the answer, topological sort, knapsack DP, …). Each pattern is split into 4 chunks: *when to use*, *approach*, *pitfalls* and *practice problems* (136 chunks).
+- **Hybrid retrieval.** [rag.js](rag.js) ranks chunks three ways and merges the rankings with Reciprocal Rank Fusion:
+  - **BM25 keyword search**, which works offline with no key;
+  - **semantic search**: cosine similarity of `gemini-embedding-001` vectors (256 dimensions), built once in the browser in 2 batch calls and cached as packed Float32 data;
+  - **topic-tag overlap** with the problem's LeetCode tags, counted at half weight.
+- **Grounded answers with citations.** The top 4 chunks (at most 2 per pattern) go into the system prompt. The model cites them as [1], [2], and a collapsible *Sources* line under each answer shows which notes were used and which retriever matched them.
+- **Spoiler-aware retrieval.** *Understand* and Hints 1-2 only retrieve *when to use* and *pitfalls* chunks, never the *approach*, so the retrieved notes can't leak the solution.
+- **Grounded study plans.** The Profile plan retrieves notes for your weakest topics and prefers their practice problems.
+- **Measured.** `npm run eval` scores retrieval on a labelled set of 30 problem descriptions ([eval/retrieval-set.js](eval/retrieval-set.js)). Keyword + tags: **Recall@1 0.87, Recall@3 0.97, MRR 0.92**. With `GEMINI_API_KEY` set it also measures the hybrid retriever. CI fails if Recall@3 drops below 0.9. The set was written alongside the knowledge base, so treat these numbers as a regression check rather than a benchmark.
 
 ## What's new in 2.0
 
@@ -52,6 +64,10 @@ flowchart LR
         N["Gemini Nano<br/>(Prompt API)"]
     end
     SP --> AI
+    SP -- "query" --> R["rag.js<br/>BM25 + embeddings + tags → RRF"]
+    R -- "top-k notes" --> SP
+    KB[("kb.js<br/>34 patterns, 136 chunks")] --> R
+    R -. "embedContent" .-> G
     AI -- "on-device" --> N
     AI -- "streamGenerateContent<br/>generateContent (JSON)" --> G["Gemini API"]
     G -. "functionCall" .-> SP
@@ -98,6 +114,21 @@ Three features ask the model for JSON with a fixed schema and draw it with plain
 
 Every reply is validated again before drawing: values are clamped, unknown enums replaced, lists trimmed and bad steps dropped. The same Gemini-dialect schema is converted to standard JSON Schema for Gemini Nano (`toJsonSchema` in [nano.js](nano.js)).
 
+### RAG pipeline
+
+```mermaid
+flowchart LR
+    Q["Mode + question + problem title, tags, statement"] --> BM["BM25 keyword rank"]
+    Q --> EM["Query embedding<br/>gemini-embedding-001"] --> DS["Cosine rank vs cached index"]
+    Q --> TG["Tag-overlap rank"]
+    BM --> F["Reciprocal Rank Fusion<br/>max 2 chunks per pattern<br/>spoiler filter by mode"]
+    DS --> F
+    TG --> F
+    F --> C["Top 4 notes → system prompt<br/>cited as [n]"] --> A["Answer + Sources"]
+```
+
+Without a Gemini key (or with on-device AI) retrieval runs on BM25 and tags only, so RAG still works offline. Code: `Retriever.search` in [rag.js](rag.js) and `retrieve` in [sidepanel.js](sidepanel.js).
+
 ### Long-term memory
 
 The study plan returns a 2-3 sentence `memory` note (e.g. *"Struggles to define DP states; prompt them to state dp[i] in words first"*). It is stored locally and added to the Tutor system prompt as background, so hints on a new DP problem lean on your known weak spot. It's visible in the Profile view, can be deleted with one click, and has its own switch in Settings.
@@ -138,7 +169,8 @@ Paste the printed `https://leetcode-mentor-proxy.<you>.workers.dev` URL into Set
 ### Develop
 
 ```bash
-npm test          # unit tests
+npm test          # unit tests (includes the retrieval quality check)
+npm run eval      # retrieval metrics: Recall@1, Recall@3, MRR
 npm run build     # dist/extension, dist/site and the zip
 npm run serve     # then open http://localhost:8000/sidepanel.html
 ```
@@ -160,6 +192,9 @@ sidepanel.*       the UI: Tutor, Practice and Profile views, settings, web mode
 ai.js             provider router: Gemini API or on-device Gemini Nano
 gemini.js         Gemini client: streaming, agent loop, tool declarations, JSON output
 nano.js           Chrome Prompt API client and schema conversion
+rag.js            RAG: chunking, BM25, Gemini embeddings, fusion, prompt context
+kb.js             knowledge base: 34 DSA pattern notes
+eval/             labelled retrieval evaluation set
 leetcode.js       runs in the LeetCode tab: problem, editor, submission and profile tools
 prompts.js        system prompts, mode templates, Practice prompts, scorecard schema
 visualize.js      trace schema, validation and the animated player

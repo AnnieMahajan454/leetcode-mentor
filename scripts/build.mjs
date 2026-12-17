@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 
 const SHARED = [
   "sidepanel.html", "sidepanel.css", "sidepanel.js", "ai.js", "gemini.js", "nano.js", "leetcode.js", "prompts.js",
-  "practice.js", "visualize.js", "profile.js", "web.js", "lib", "icons",
+  "practice.js", "visualize.js", "profile.js", "web.js", "rag.js", "kb.js", "lib", "icons",
 ];
 const EXTENSION = [...SHARED, "manifest.json", "background.js"];
 const SITE = [...SHARED, "demo.js", "assets"];
