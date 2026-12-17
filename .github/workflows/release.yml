@@ -1,9 +1,12 @@
-# Push a tag like v2.0.0 to publish a GitHub Release with the installable extension zip.
+# Attaches the installable extension zip to a GitHub Release.
+# Either push a tag like v2.0.0, or create a release on GitHub (Releases → Draft a new release).
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
 
 permissions:
   contents: write
@@ -18,10 +21,15 @@ jobs:
           node-version: 22
       - run: npm test
       - run: npm run build
-      - name: Create release
+      - name: Create the release or attach the zip
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || github.ref_name }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.zip \
-            --title "LeetCode Mentor $GITHUB_REF_NAME" \
-            --notes "Download the zip, unzip it, then load the folder in chrome://extensions (Developer mode → Load unpacked). See CHANGELOG.md for what's new."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.zip --clobber
+          else
+            gh release create "$TAG" dist/*.zip \
+              --title "LeetCode Mentor $TAG" \
+              --notes "Download the zip, unzip it, then load the folder in chrome://extensions (Developer mode → Load unpacked). See CHANGELOG.md for what's new."
+          fi
