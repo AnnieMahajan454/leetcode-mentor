@@ -185,7 +185,7 @@ export function renderPlan(plan) {
     if (!items.length) c.append(el("p", "muted small", "Not enough data yet."));
     return c;
   };
-  two.append(list("💪 Strengths", plan.strengths, "good"), list("🎯 Weak spots", plan.weakSpots, "weak"));
+  two.append(list("Strengths", plan.strengths, "good"), list("Weak spots", plan.weakSpots, "weak"));
   root.append(two);
 
   const days = el("div", "pf-days");

@@ -40,7 +40,7 @@ const store = {
 const state = {
   settings: {
     provider: "auto", apiKey: "", model: "", level: "beginner", lang: "auto",
-    useSubmissions: true, useMemory: true, proxyUrl: "",
+    useSubmissions: true, useMemory: true, proxyUrl: "", theme: "dark",
   },
   tabId: null, slug: null, problem: null, problemText: "",
   history: [], hintLevel: 1, editorLang: null, controller: null, loading: false,
@@ -85,11 +85,11 @@ function addBubble(role, text) {
   return el;
 }
 
-// Small "🔧 ..." line above an answer, one per tool call, so the agent step is visible.
+// Small status line above an answer, one per tool call, so the agent step is visible.
 function addToolChip(bubble, text, kind) {
   const chip = document.createElement("div");
   chip.className = `tool-chip ${kind || ""}`;
-  chip.textContent = `🔧 ${text}`;
+  chip.textContent = text;
   bubble.before(chip);
   return chip;
 }
@@ -142,12 +142,12 @@ function renderProblem() {
 }
 
 function updateHintButton() {
-  $("btn-hint").textContent = state.hintLevel > 4 ? "💡 All hints used" : `💡 Hint ${state.hintLevel}`;
+  $("btn-hint").querySelector("span").textContent = state.hintLevel > 4 ? "All hints used" : `Hint ${state.hintLevel}`;
 }
 
 function setBusy(busy) {
   document
-    .querySelectorAll("#actions button, .mode-switch button, #pr-finish, #pf-generate, #pf-refresh")
+    .querySelectorAll("#actions button, .tabs button, #pr-finish, #pf-generate, #pf-refresh")
     .forEach((b) => (b.disabled = busy));
   $("btn-send").hidden = busy;
   $("btn-stop").hidden = !busy;
@@ -165,8 +165,30 @@ function showError(msg) {
 
 function updateProviderPill() {
   const nano = resolveProvider(state.settings) === "nano";
-  $("provider-pill").textContent = nano ? "⚡ on-device" : `✦ ${modelName().replace(/^gemini-/, "")}`;
+  $("provider-pill").textContent = nano ? "on-device" : modelName().replace(/^gemini-/, "");
   $("provider-pill").title = `Model in use: ${providerLabel(state.settings)} (change in Settings)`;
+}
+
+// ---------------- theme ----------------
+function applyTheme(theme) {
+  const t = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("theme", t); } catch {} // read before first paint by sidepanel.html
+  $("btn-theme").querySelector("use").setAttribute("href", t === "dark" ? "#i-sun" : "#i-moon");
+  $("btn-theme").title = t === "dark" ? "Switch to light theme" : "Switch to dark theme";
+}
+
+async function toggleTheme() {
+  state.settings.theme = state.settings.theme === "light" ? "dark" : "light";
+  applyTheme(state.settings.theme);
+  await store.set({ settings: state.settings });
+}
+
+// The input grows with its text, up to the CSS max-height.
+function autosize() {
+  const t = $("input");
+  t.style.height = "auto";
+  t.style.height = `${Math.min(t.scrollHeight, 160)}px`;
 }
 
 // ---------------- language ----------------
@@ -322,7 +344,7 @@ function makeToolRunner(bubble, chips) {
     const chip = addToolChip(bubble, "Checking your LeetCode submissions…", "pending");
     const result = await runTool(state.tabId, state.slug, name, args);
     const entry = { text: describeToolResult(name, result), kind: result.ok ? "" : "warn" };
-    chip.textContent = `🔧 ${entry.text}`;
+    chip.textContent = entry.text;
     chip.className = `tool-chip ${entry.kind}`;
     chips.push(entry);
     return result;
@@ -346,7 +368,7 @@ async function send(text, label, useTools = false) {
   if (!canSend()) return false;
   const practice = inPractice();
   if (practice && state.practice.status !== "running") {
-    showError("Press ▶ Start to begin the practice round, then use this chat as your AI assistant.");
+    showError("Press Start to begin the practice round, then use this chat as your AI assistant.");
     return false;
   }
 
@@ -396,7 +418,7 @@ async function send(text, label, useTools = false) {
   } catch (e) {
     if (slug !== state.slug) return false; // the user opened another problem: nothing to show or save here
     if (e.name === "AbortError" && latest) {
-      const partial = latest + "\n\n> ⏹ *Stopped.*";
+      const partial = latest + "\n\n> *Stopped.*";
       renderMarkdown(bubble, partial);
       history.push({ role: "model", text: partial, tools: chips });
       await saveChat();
@@ -414,7 +436,7 @@ async function send(text, label, useTools = false) {
   }
 }
 
-// 🎬 Visualize / 🐞 Trace my code: structured JSON trace -> animated player.
+// Visualize / Trace my code: structured JSON trace -> animated player.
 async function visualize(target) {
   if (!canSend()) return;
   let ed = null;
@@ -426,7 +448,7 @@ async function visualize(target) {
   }
   const input = $("input").value.trim();
   if (input) $("input").value = "";
-  const label = `${target === "mine" ? "🐞 Trace my code" : "🎬 Visualize the solution"}${input ? ` on ${input}` : ""}`;
+  const label = `${target === "mine" ? "Trace my code" : "Visualize the solution"}${input ? ` on ${input}` : ""}`;
 
   const slug = state.slug;
   state.history.push({ role: "user", text: label, label });
@@ -472,7 +494,7 @@ async function runMode(mode) {
     case "logic":
       return send(MODES[mode].prompt(), MODES[mode].label);
     case "hint": {
-      if (state.hintLevel > 4) return showError("You've used all 4 hints. Try 🛠 Build logic for the full reasoning.");
+      if (state.hintLevel > 4) return showError("You've used all 4 hints. Try Build logic for the full reasoning.");
       const n = state.hintLevel;
       state.hintLevel++;
       updateHintButton();
@@ -527,10 +549,8 @@ function renderPractice() {
   $("profile-view").hidden = !profile;
   $("problem").hidden = profile;
   $("web-code-box").hidden = !WEB || profile;
-  document.querySelectorAll(".mode-switch button").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
-  $("input").placeholder = inPractice()
-    ? "Ask your AI assistant… (every prompt is logged)"
-    : "Ask a follow-up… (Enter to send, Shift+Enter for new line)";
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
+  $("input").placeholder = inPractice() ? "Ask your AI assistant… (every prompt is logged)" : "Ask a follow-up…";
   $("pr-minutes").value = p.minutes;
   $("pr-minutes").disabled = p.status !== "idle";
   $("pr-start").hidden = p.status !== "idle";
@@ -642,7 +662,7 @@ function renderFeedback() {
     el = renderScorecard(p.scorecard);
     $("chat").appendChild(el);
   } else {
-    el = addBubble("model", `> ⚠️ *The feedback didn't come back in the expected format, so here is the raw reply.*\n\n${p.rawFeedback}`);
+    el = addBubble("model", `> *The feedback didn't come back in the expected format, so here is the raw reply.*\n\n${p.rawFeedback}`);
   }
   for (const t of p.tools || []) addToolChip(el, t.text, t.kind);
   el.scrollIntoView({ block: "start" });
@@ -672,7 +692,7 @@ function renderProfileView() {
 
   const head = node("div", "pf-head");
   head.append(node("h3", null, "Your skill profile"));
-  const gen = node("button", "primary", state.plan ? "↻ Update my study plan" : "✨ Build my study plan");
+  const gen = node("button", "primary", state.plan ? "Update study plan" : "Build my study plan");
   gen.id = "pf-generate";
   gen.onclick = generatePlan;
   head.append(gen);
@@ -710,7 +730,7 @@ function renderProfileView() {
     root.append(renderPlan(state.plan));
     if (state.memory) {
       const mem = node("div", "pf-card pf-memory");
-      mem.append(node("div", "sc-label", "🧠 What the mentor remembers about you"), node("p", "sc-comment", state.memory));
+      mem.append(node("div", "sc-label", "What the mentor remembers about you"), node("p", "sc-comment", state.memory));
       const forget = node("button", "link small", "Forget this");
       forget.onclick = async () => { state.memory = ""; await store.remove(["profile:memory"]); renderProfileView(); };
       mem.append(forget);
@@ -790,6 +810,7 @@ async function openSettings() {
   $("s-subs").checked = state.settings.useSubmissions !== false;
   $("s-memory").checked = state.settings.useMemory !== false;
   $("s-proxy").value = state.settings.proxyUrl || "";
+  $("s-theme").value = state.settings.theme === "light" ? "light" : "dark";
   setModelOptions([], modelName());
   setStatus(needsKey(state.settings) ? "Add your free Gemini API key, or choose the on-device model." : "");
   $("settings").hidden = false;
@@ -829,7 +850,9 @@ async function saveSettings() {
     useSubmissions: $("s-subs").checked,
     useMemory: $("s-memory").checked,
     proxyUrl: $("s-proxy").value.trim().replace(/\/+$/, ""),
+    theme: $("s-theme").value,
   };
+  applyTheme(state.settings.theme);
   await store.set({ settings: state.settings });
   updateProviderPill();
   $("settings").hidden = true;
@@ -842,8 +865,11 @@ function bind() {
     const t = $("input").value.trim();
     if (!t) return;
     $("input").value = "";
+    autosize();
     send(t, undefined, true);
   };
+  $("input").addEventListener("input", autosize);
+  $("btn-theme").onclick = toggleTheme;
   $("input").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("btn-send").click(); }
   });
@@ -871,7 +897,7 @@ function bind() {
   $("s-load").onclick = loadModelList;
   $("s-save").onclick = saveSettings;
   $("lang").onchange = updateLangNote;
-  document.querySelectorAll(".mode-switch button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+  document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
   $("pr-start").onclick = startPractice;
   $("pr-finish").onclick = finishPractice;
   $("pr-new").onclick = resetPractice;
@@ -897,6 +923,7 @@ function bind() {
   fillLangSelect($("s-lang"), true);
   await loadSettings();
   $("lang").value = state.settings.lang;
+  applyTheme(state.settings.theme);
   bind();
   updateProviderPill();
   renderPractice();

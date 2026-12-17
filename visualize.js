@@ -155,6 +155,17 @@ export function changedCells(prev, cur) {
 
 // ---------- rendering ----------
 
+// An icon from the sprite in sidepanel.html.
+export function icon(name) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "i");
+  const use = document.createElementNS(NS, "use");
+  use.setAttribute("href", `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
 function el(tag, className, text) {
   const e = document.createElement(tag);
   if (className) e.className = className;
@@ -235,7 +246,7 @@ function renderVar(raw, rawPrev) {
 export function renderTrace(trace) {
   const root = el("div", "msg model trace");
   const head = el("div", "vz-head");
-  head.append(el("div", "sc-title", `🎬 ${trace.title}`));
+  head.append(el("div", "sc-title", trace.title), el("span", "sc-badge", "dry run"));
   root.append(head);
   if (trace.idea) root.append(el("p", "sc-comment", trace.idea));
   if (trace.input) root.append(el("div", "vz-input", `Input: ${trace.input}`));
@@ -248,8 +259,15 @@ export function renderTrace(trace) {
   root.append(stage);
 
   const bar = el("div", "vz-controls");
-  const btn = (label, title) => Object.assign(el("button", null, label), { title, type: "button" });
-  const first = btn("⏮", "First step"), prev = btn("◀", "Previous step"), play = btn("▶", "Play"), next = btn("▶|", "Next step"), last = btn("⏭", "Last step");
+  const btn = (name, title) => {
+    const b = Object.assign(el("button"), { title, type: "button" });
+    b.setAttribute("aria-label", title);
+    b.append(icon(name));
+    return b;
+  };
+  const first = btn("first", "First step"), prev = btn("prev", "Previous step"), play = btn("play", "Play"), next = btn("next", "Next step"), last = btn("last", "Last step");
+  play.classList.add("play");
+  const setPlay = (playing) => { play.replaceChildren(icon(playing ? "pause" : "play")); play.title = playing ? "Pause" : "Play"; };
   const slider = Object.assign(el("input"), { type: "range", min: 0, max: trace.steps.length - 1, value: 0 });
   const count = el("span", "small muted");
   bar.append(first, prev, play, next, last, slider, count);
@@ -273,7 +291,7 @@ export function renderTrace(trace) {
     next.disabled = last.disabled = i === trace.steps.length - 1;
   };
   const go = (n) => { i = Math.max(0, Math.min(trace.steps.length - 1, n)); draw(); };
-  const stop = () => { clearInterval(timer); timer = null; play.textContent = "▶"; play.title = "Play"; };
+  const stop = () => { clearInterval(timer); timer = null; setPlay(false); };
   first.onclick = () => { stop(); go(0); };
   prev.onclick = () => { stop(); go(i - 1); };
   next.onclick = () => { stop(); go(i + 1); };
@@ -282,7 +300,7 @@ export function renderTrace(trace) {
   play.onclick = () => {
     if (timer) return stop();
     if (i === trace.steps.length - 1) go(0);
-    play.textContent = "⏸"; play.title = "Pause";
+    setPlay(true);
     timer = setInterval(() => (i >= trace.steps.length - 1 ? stop() : go(i + 1)), 1400);
   };
   draw();

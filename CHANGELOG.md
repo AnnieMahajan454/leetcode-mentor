@@ -12,6 +12,9 @@
 - Model pill in the header showing which model answers.
 - Unit tests (`npm test`), CI, a GitHub Pages deploy workflow and a release workflow that attaches the extension zip. `PRIVACY.md` and a store listing in `store/`.
 
+### Changed
+- New UI: dark theme by default (light theme in the header or Settings), SVG icons instead of emoji, a compact 4-column toolbar, segmented tabs, an editor-style composer and monospace accents for code, tags and stats.
+
 ### Fixed
 - Practice scorecards could come back cut off or empty on thinking models: JSON calls now leave room for reasoning tokens and report truncation clearly instead of showing a broken reply.
 - Gemini 3+ models were sent `temperature: 0.4`, which Google advises against for them (it can cause loops). They now keep their default.

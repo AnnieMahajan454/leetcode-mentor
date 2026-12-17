@@ -2,7 +2,7 @@
 
 An AI mentor for LeetCode that teaches instead of just answering: step-by-step hints, **animated dry runs** of the solution or of *your* code, an agent that reads your past submissions, **AI-assisted mock interviews** with a scorecard, and a **personal study plan** with long-term memory of your weak spots. It runs on the Gemini API (free key) or **fully on-device** with Chrome's built-in Gemini Nano.
 
-**▶ Live demo: [anniemahajan454.github.io/leetcode-mentor](https://anniemahajan454.github.io/leetcode-mentor/)** (click *try a sample* to see a dry run without a key)
+**Live demo: [anniemahajan454.github.io/leetcode-mentor](https://anniemahajan454.github.io/leetcode-mentor/)** (click *try a sample* to see a dry run without a key)
 
 ![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)
 ![Gemini API](https://img.shields.io/badge/Gemini%20API-free%20tier-8E75B2?logo=googlegemini&logoColor=white)
@@ -10,34 +10,35 @@ An AI mentor for LeetCode that teaches instead of just answering: step-by-step h
 ![CI](https://github.com/AnnieMahajan454/leetcode-mentor/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
 
-| 🎬 Visualize: animated dry run | 🔧 Agent: reads your submissions | 📈 Skill profile and study plan |
+| Visualize: animated dry run | Agent: reads your submissions | Skill profile and study plan |
 |---|---|---|
 | ![Animated dry run](assets/visualize.png) | ![Tutor with tool-call chips](assets/tutor-agent.png) | ![Skill profile](assets/profile.png) |
 
 ## What's new in 2.0
 
-- **🎬 Visualize / 🐞 Trace my code (generative UI).** The model returns a step-by-step execution trace as schema-checked JSON (code line, variables, highlighted cells, named pointers), and the panel plays it back with play/pause, a scrubber and highlights for every value that changed. *Trace my code* runs **your** code, bugs included, and stops at the step where it goes wrong. Type an input like `[3,2,4], 6` before pressing it to trace that input.
-- **📈 Skill profile and study plan with long-term memory.** A local activity log (hints used per topic, full-solution requests, Practice scores) plus your LeetCode stats (solved per difficulty and per topic) become a 7-day study plan with strengths and weak spots, each backed by your own numbers. The plan also writes a short note about you, which is added to every Tutor answer, so the mentor remembers your weak spots across problems. You can read it, turn it off or delete it.
-- **⚡ On-device AI.** Pick *On-device Gemini Nano* in Settings and everything runs locally through Chrome's built-in Prompt API: free, offline, private and with no key. *Auto* uses Gemini when a key is saved and on-device AI otherwise. Structured output (scorecards, traces, plans) works on both, through `responseSchema` on Gemini and `responseConstraint` on Nano.
-- **🌐 Live web version.** The same UI runs as a web page on GitHub Pages: paste a statement (or load by URL through an optional free Cloudflare Worker), write code in the code box, and use Tutor, Visualize, Practice and Profile.
+- **Visualize / Trace my code (generative UI).** The model returns a step-by-step execution trace as schema-checked JSON (code line, variables, highlighted cells, named pointers), and the panel plays it back with play/pause, a scrubber and highlights for every value that changed. *Trace my code* runs **your** code, bugs included, and stops at the step where it goes wrong. Type an input like `[3,2,4], 6` before pressing it to trace that input.
+- **Skill profile and study plan with long-term memory.** A local activity log (hints used per topic, full-solution requests, Practice scores) plus your LeetCode stats (solved per difficulty and per topic) become a 7-day study plan with strengths and weak spots, each backed by your own numbers. The plan also writes a short note about you, which is added to every Tutor answer, so the mentor remembers your weak spots across problems. You can read it, turn it off or delete it.
+- **On-device AI.** Pick *On-device Gemini Nano* in Settings and everything runs locally through Chrome's built-in Prompt API: free, offline, private and with no key. *Auto* uses Gemini when a key is saved and on-device AI otherwise. Structured output (scorecards, traces, plans) works on both, through `responseSchema` on Gemini and `responseConstraint` on Nano.
+- **Live web version.** The same UI runs as a web page on GitHub Pages: paste a statement (or load by URL through an optional free Cloudflare Worker), write code in the code box, and use Tutor, Visualize, Practice and Profile.
 - **Fixes.** The Practice scorecard could come back cut off on thinking models (reasoning tokens counted against a small output limit). Gemini 3 models were sent a low temperature they aren't tuned for. A hint could be used up without an answer. The default model pointed at an older generation. See [CHANGELOG.md](CHANGELOG.md).
+- **Redesign.** Dark-first, editor-style UI with a light theme toggle, an SVG icon set and a compact toolbar.
 - **Engineering.** Unit tests (`npm test`), CI on every push, auto-deploy of the web version, and a release workflow that attaches the installable zip.
 
 ## Features
 
 | Area | Feature | What it does |
 |---|---|---|
-| **Tutor** | 🧠 Understand | The problem in plain words, a walkthrough of Example 1, easy-to-miss rules, edge cases, and what the constraints say about the complexity you can afford. No spoilers. |
-| | 💡 Hint 1 → 4 | One hint at a time: observation → key insight → state / data structure → algorithm outline. |
-| | 🛠 Build logic | Brute force → why it is too slow → key observation → optimized approach, with a dry-run table and complexity. |
-| | 📚 Topics & traps | Each concept from scratch, with a code template, how to recognize it, interview traps and related problems. |
-| | 💻 Write code | A solution in your language with LeetCode's exact signature and a line-by-line *why*. |
-| | 🔍 Review my code | Reads your editor, gives a verdict, a failing input (expected vs actual) and the minimal fix. |
-| | 🎬 Visualize / 🐞 Trace | Animated, step-by-step dry run of the optimal solution or of your own code. |
-| **Agent** | 🔧 Past submissions | For hints, reviews and follow-ups, Gemini can call tools that read your LeetCode submissions (status, failing test, code) and adapts its answer. Each call is shown as a chip. |
-| **Practice** | ⏱ Timed AI-assisted round | A timer, and the chat acts as your AI assistant. Every prompt is logged with its time. |
-| | 🏁 Scorecard | JSON scorecard: problem solving, **how well you used the AI**, code quality, correctness, 3 tips and a hire verdict. |
-| **Profile** | 📈 Skills and plan | Real stats as bar charts, then a 7-day plan with strengths, weak spots and a memory note for the mentor. |
+| **Tutor** | Understand | The problem in plain words, a walkthrough of Example 1, easy-to-miss rules, edge cases, and what the constraints say about the complexity you can afford. No spoilers. |
+| | Hint 1 → 4 | One hint at a time: observation → key insight → state / data structure → algorithm outline. |
+| | Build logic | Brute force → why it is too slow → key observation → optimized approach, with a dry-run table and complexity. |
+| | Topics & traps | Each concept from scratch, with a code template, how to recognize it, interview traps and related problems. |
+| | Write code | A solution in your language with LeetCode's exact signature and a line-by-line *why*. |
+| | Review my code | Reads your editor, gives a verdict, a failing input (expected vs actual) and the minimal fix. |
+| | Visualize / Trace | Animated, step-by-step dry run of the optimal solution or of your own code. |
+| **Agent** | Past submissions | For hints, reviews and follow-ups, Gemini can call tools that read your LeetCode submissions (status, failing test, code) and adapts its answer. Each call is shown as a chip. |
+| **Practice** | Timed AI-assisted round | A timer, and the chat acts as your AI assistant. Every prompt is logged with its time. |
+| | Scorecard | JSON scorecard: problem solving, **how well you used the AI**, code quality, correctness, 3 tips and a hire verdict. |
+| **Profile** | Skills and plan | Real stats as bar charts, then a 7-day plan with strengths, weak spots and a memory note for the mentor. |
 | **Models** | Gemini or on-device | Gemini API (free key; best quality and the only one with tools) or Chrome's Gemini Nano (no key, offline). |
 
 ## How it works
@@ -91,9 +92,9 @@ Three features ask the model for JSON with a fixed schema and draw it with plain
 
 | Feature | Schema | Drawn as |
 |---|---|---|
-| 🎬 Visualize | `TRACE_SCHEMA` in [visualize.js](visualize.js): steps → line, note, vars (array / grid / map / stack / value), highlights, pointers | Animated player; changed cells are computed by diffing steps |
-| 🏁 Scorecard | `SCORECARD_SCHEMA` in [prompts.js](prompts.js): integer scores, enums for verdicts, exactly 3 tips | Score bars and badges |
-| 📈 Study plan | `PLAN_SCHEMA` in [profile.js](profile.js): strengths, weak spots with evidence, 7 days, memory note | Cards and day accordions; the charts use real numbers, not model output |
+| Visualize | `TRACE_SCHEMA` in [visualize.js](visualize.js): steps → line, note, vars (array / grid / map / stack / value), highlights, pointers | Animated player; changed cells are computed by diffing steps |
+| Scorecard | `SCORECARD_SCHEMA` in [prompts.js](prompts.js): integer scores, enums for verdicts, exactly 3 tips | Score bars and badges |
+| Study plan | `PLAN_SCHEMA` in [profile.js](profile.js): strengths, weak spots with evidence, 7 days, memory note | Cards and day accordions; the charts use real numbers, not model output |
 
 Every reply is validated again before drawing: values are clamped, unknown enums replaced, lists trimmed and bad steps dropped. The same Gemini-dialect schema is converted to standard JSON Schema for Gemini Nano (`toJsonSchema` in [nano.js](nano.js)).
 

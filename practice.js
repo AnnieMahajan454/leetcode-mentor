@@ -101,8 +101,8 @@ export function renderScorecard(card) {
 
   root.append(scoreRow("Problem solving", card.problemSolving));
   root.append(scoreRow("AI usage", card.aiUsage));
-  if (card.aiUsage.goodPrompts.length) root.append(listBlock("✅ Good prompts", card.aiUsage.goodPrompts.map((p) => `“${p}”`)));
-  if (card.aiUsage.weakPrompts.length) root.append(listBlock("⚠️ Weak prompts", card.aiUsage.weakPrompts.map((p) => `“${p}”`)));
+  if (card.aiUsage.goodPrompts.length) root.append(listBlock("Good prompts", card.aiUsage.goodPrompts.map((p) => `“${p}”`)));
+  if (card.aiUsage.weakPrompts.length) root.append(listBlock("Weak prompts", card.aiUsage.weakPrompts.map((p) => `“${p}”`)));
   root.append(scoreRow("Code quality", card.codeQuality));
 
   const corr = el("div", "sc-row");

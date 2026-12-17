@@ -16,7 +16,7 @@ export const editor = {
 };
 
 export const history = [
-  { role: "user", label: "🔍 Review my code", text: "(review prompt)" },
+  { role: "user", label: "Review my code", text: "(review prompt)" },
   {
     role: "model",
     tools: [
@@ -52,7 +52,7 @@ O(m·n) time, O(m·n) space. Fine for the constraints.`,
 // A "Trace my code" result, to preview the animated dry run without an API key.
 const g = (rows) => JSON.stringify(rows);
 history.push(
-  { role: "user", label: "🐞 Trace my code on [[0,0],[0,0]]", text: "🐞 Trace my code on [[0,0],[0,0]]" },
+  { role: "user", label: "Trace my code on [[0,0],[0,0]]", text: "Trace my code on [[0,0],[0,0]]" },
   {
     role: "model",
     text: "(Visual dry run shown in the panel) Your code on a 2×2 empty grid returns 4 instead of 2.",

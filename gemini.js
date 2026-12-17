@@ -176,7 +176,7 @@ function finishReply(turn, onText) {
   let full = turn.text;
   if (!full && turn.finish === "SAFETY") throw new Error("Gemini blocked this reply. Try rephrasing.");
   if (turn.finish === "MAX_TOKENS") {
-    full += "\n\n> ✂️ *Reply was cut off at the length limit. Ask \"continue\" to get the rest.*";
+    full += "\n\n> *Reply was cut off at the length limit. Ask \"continue\" to get the rest.*";
     onText(full);
   }
   return full;

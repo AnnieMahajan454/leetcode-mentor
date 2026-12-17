@@ -76,7 +76,7 @@ ${problemBlock(problem, problemText)}`;
 
 export const MODES = {
   understand: {
-    label: "🧠 Understand the problem",
+    label: "Understand the problem",
     prompt: () => `Help me UNDERSTAND this problem. Do NOT solve it or reveal the approach.
 
 ### In plain words
@@ -98,7 +98,7 @@ End with ONE short question that checks whether I've understood.`,
   },
 
   hint: {
-    label: (n) => `💡 Hint ${n}`,
+    label: (n) => `Hint ${n}`,
     prompt: (n) => `Give me HINT #${n} only (hints go up to 4).
 - Hint 1: a nudge toward the right observation or way of thinking.
 - Hint 2: the key insight / pattern.
@@ -108,7 +108,7 @@ Give only hint #${n}, in 2-5 sentences, plus one line on why this hint matters. 
   },
 
   logic: {
-    label: "🛠 Build the logic",
+    label: "Build the logic",
     prompt: () => `Teach me how to BUILD THE LOGIC from scratch, the way a strong candidate thinks in an interview.
 
 ### 1. First instinct: brute force
@@ -128,7 +128,7 @@ No full code yet. A few lines of pseudocode are fine.`,
   },
 
   topics: {
-    label: "📚 Topics & interview traps",
+    label: "Topics & interview traps",
     prompt: (lang) => `Teach me every TOPIC needed for this problem from scratch: the LeetCode tags, plus any concept the optimal solution needs that isn't tagged (e.g. modular arithmetic, prefix sums, monotonic stack).
 
 For EACH topic use this structure:
@@ -144,7 +144,7 @@ Finish with **Practice next:** 3-5 related LeetCode problems (number + name), or
   },
 
   code: {
-    label: "💻 Write the code",
+    label: "Write the code",
     prompt: (lang, starter) => `Write the optimal solution in ${lang}${starter ? `, using exactly this LeetCode starter signature:\n\`\`\`\n${starter}\n\`\`\`` : " using LeetCode's function signature."}
 
 ### Approach in one paragraph
@@ -161,7 +161,7 @@ A 4-6 sentence script I could say out loud.`,
   },
 
   review: {
-    label: "🔍 Review my code",
+    label: "Review my code",
     prompt: (lang, code) => `REVIEW MY CODE below (${lang}). Act as an honest interviewer.
 
 ### Verdict
