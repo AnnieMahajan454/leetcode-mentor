@@ -1,10 +1,9 @@
-# Publishes the web version to GitHub Pages on every push to main.
-# One-time setup: repo Settings → Pages → Source: "GitHub Actions".
-name: Deploy web version
+# The live site is served straight from the main branch (Settings → Pages → Deploy from a branch: main, / root);
+# index.html forwards to sidepanel.html. This workflow is an alternative: to use it, set Pages → Source to
+# "GitHub Actions" and run it from the Actions tab.
+name: Deploy web version (manual)
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
