@@ -8,6 +8,8 @@ export function slugFromUrl(url) {
   return m ? m[2] : null;
 }
 
+export const isLeetCodeUrl = (url) => /^https:\/\/leetcode\.(com|cn)\//.test(url || "");
+
 export async function getActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   return tab || null;
@@ -269,4 +271,35 @@ export function describeToolResult(name, result) {
     default:
       return `Ran ${name}`;
   }
+}
+
+// ---------- skill profile ----------
+// Public profile stats of the signed-in user: solved counts per difficulty and per topic, plus recent accepted.
+export async function getProfileStats(tabId) {
+  const user = await getUsername(tabId);
+  if (!user.ok) return user;
+  const r = await graphql(
+    tabId,
+    `query ($username: String!) {
+      matchedUser(username: $username) {
+        submitStatsGlobal { acSubmissionNum { difficulty count } }
+        tagProblemCounts {
+          advanced { tagName problemsSolved }
+          intermediate { tagName problemsSolved }
+          fundamental { tagName problemsSolved }
+        }
+      }
+    }`,
+    { username: user.username }
+  );
+  if (!r.ok) return r;
+  const u = r.data.matchedUser;
+  if (!u) return { ok: false, error: "LeetCode didn't return your profile." };
+  const tc = u.tagProblemCounts || {};
+  const tags = [...(tc.fundamental || []), ...(tc.intermediate || []), ...(tc.advanced || [])]
+    .map((t) => ({ tag: t.tagName, solved: t.problemsSolved }))
+    .sort((a, b) => b.solved - a.solved);
+  const solved = ((u.submitStatsGlobal && u.submitStatsGlobal.acSubmissionNum) || []).filter((s) => s.difficulty !== "All");
+  const recent = await getRecentAccepted(tabId, user.username, 10);
+  return { ok: true, username: user.username, solved, tags, recent: recent.ok ? recent.accepted : [] };
 }

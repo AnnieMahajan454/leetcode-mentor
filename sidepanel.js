@@ -1,43 +1,58 @@
-import { slugFromUrl, getActiveTab, fetchProblem, readEditor, problemHtmlToText, runTool, describeToolResult } from "./leetcode.js";
-import { streamChat, generateJson, listModels, pickDefaultModel, SUBMISSION_TOOLS } from "./gemini.js";
 import {
-  LANGS, MODES, systemPrompt, starterSnippet,
+  slugFromUrl, isLeetCodeUrl, getActiveTab, fetchProblem, readEditor, problemHtmlToText,
+  runTool, describeToolResult, getProfileStats,
+} from "./leetcode.js";
+import { listModels, pickDefaultModel, DEFAULT_MODEL, SUBMISSION_TOOLS } from "./gemini.js";
+import { chat, json, needsKey, supportsTools, resolveProvider, providerLabel } from "./ai.js";
+import { nanoAvailability } from "./nano.js";
+import {
+  LANGS, MODES, systemPrompt, starterSnippet, problemBlock,
   practiceSystemPrompt, feedbackSystemPrompt, feedbackPrompt, SCORECARD_SCHEMA,
 } from "./prompts.js";
 import { DEFAULT_MINUTES, newSession, formatClock, remainingMs, logPrompt, parseScorecard, renderScorecard } from "./practice.js";
+import { TRACE_SCHEMA, traceSystemPrompt, tracePrompt, parseTrace, traceSummary, renderTrace } from "./visualize.js";
+import { recordActivity, tagSummary, PLAN_SCHEMA, PLAN_SYSTEM, planPrompt, parsePlan, renderBars, renderPlan } from "./profile.js";
+import { customProblem, fetchViaProxy, parseSlugInput } from "./web.js";
 
-// Opening sidepanel.html as a normal page (outside the extension) runs a demo with sample data.
-const DEMO = !(globalThis.chrome && chrome.tabs);
-const demo = DEMO ? await import("./demo.js") : null;
+// Outside the extension (GitHub Pages, or a local server) the same UI runs as a web app:
+// problems are loaded by URL through an optional proxy or pasted, and a code box stands in for the editor.
+const WEB = !(globalThis.chrome && chrome.tabs);
+const demo = WEB ? await import("./demo.js") : null;
 
 const $ = (id) => document.getElementById(id);
 const MAX_HISTORY = 24; // messages sent back to the model (keeps free-tier token use low)
 
 const store = {
   async get(keys) {
-    if (DEMO) return Object.fromEntries(keys.map((k) => [k, JSON.parse(localStorage.getItem(k) || "null")]));
+    if (WEB) return Object.fromEntries(keys.map((k) => [k, JSON.parse(localStorage.getItem(k) || "null")]));
     return chrome.storage.local.get(keys);
   },
   async set(obj) {
-    if (DEMO) return Object.entries(obj).forEach(([k, v]) => localStorage.setItem(k, JSON.stringify(v)));
+    if (WEB) return Object.entries(obj).forEach(([k, v]) => localStorage.setItem(k, JSON.stringify(v)));
     return chrome.storage.local.set(obj);
   },
   async remove(keys) {
-    if (DEMO) return keys.forEach((k) => localStorage.removeItem(k));
+    if (WEB) return keys.forEach((k) => localStorage.removeItem(k));
     return chrome.storage.local.remove(keys);
   },
 };
 
 const state = {
-  settings: { apiKey: "", model: "", level: "beginner", lang: "auto", useSubmissions: true },
+  settings: {
+    provider: "auto", apiKey: "", model: "", level: "beginner", lang: "auto",
+    useSubmissions: true, useMemory: true, proxyUrl: "",
+  },
   tabId: null, slug: null, problem: null, problemText: "",
   history: [], hintLevel: 1, editorLang: null, controller: null, loading: false,
-  view: "tutor", // "tutor" | "practice"
+  view: "tutor", // "tutor" | "practice" | "profile"
   practice: newSession(),
+  activity: {}, plan: null, memory: "", stats: null, statsLoading: false,
 };
 
 const inPractice = () => state.view === "practice";
+const inProfile = () => state.view === "profile";
 const activeHistory = () => (inPractice() ? state.practice.history : state.history);
+const modelName = () => state.settings.model || DEFAULT_MODEL;
 
 // ---------------- rendering ----------------
 function renderMarkdown(el, text) {
@@ -54,9 +69,13 @@ function renderMarkdown(el, text) {
   });
 }
 
-function addBubble(role, text) {
+function hideWelcome() {
   $("welcome").hidden = true;
   $("practice-welcome").hidden = true;
+}
+
+function addBubble(role, text) {
+  hideWelcome();
   const el = document.createElement("div");
   el.className = `msg ${role}`;
   if (role === "model") renderMarkdown(el, text);
@@ -83,10 +102,18 @@ function removeChipsBefore(bubble) {
 }
 
 function renderHistory() {
+  if (inProfile()) return renderProfileView();
   $("chat").querySelectorAll(".msg, .tool-chip").forEach((m) => m.remove());
   const history = activeHistory();
   for (const m of history) {
-    const el = addBubble(m.role, m.role === "user" ? m.label || m.text : m.text);
+    let el;
+    if (m.trace) {
+      hideWelcome();
+      el = renderTrace(m.trace);
+      $("chat").appendChild(el);
+    } else {
+      el = addBubble(m.role, m.role === "user" ? m.label || m.text : m.text);
+    }
     for (const t of m.tools || []) addToolChip(el, t.text, t.kind);
   }
   if (inPractice()) renderFeedback();
@@ -94,17 +121,17 @@ function renderHistory() {
   $("welcome").hidden = inPractice() || !empty;
   $("practice-welcome").hidden = !inPractice() || !empty;
   const last = $("chat").lastElementChild;
-  if (state.history.length && last) last.scrollIntoView({ block: "start" });
+  if (history.length && last) last.scrollIntoView({ block: "start" });
 }
 
 function renderProblem() {
   const p = state.problem;
-  $("problem-empty").hidden = !!p || state.loading;
+  $("problem-empty").hidden = !!p || WEB;
   $("problem-info").hidden = !p;
-  if (state.loading && !p) {
-    $("problem-empty").hidden = false;
-    $("problem-empty").textContent = "Loading problem…";
-  }
+  $("web-loader").hidden = !WEB || (!!p && !state.changingProblem);
+  $("p-change").hidden = !WEB || !p;
+  $("p-change").textContent = state.changingProblem ? "cancel" : "change";
+  if (!WEB && !p && state.loading) $("problem-empty").textContent = "Loading problem…";
   if (!p) return;
   $("p-title").textContent = `${p.questionFrontendId ? p.questionFrontendId + ". " : ""}${p.title}`;
   $("p-diff").textContent = p.difficulty || "";
@@ -119,13 +146,27 @@ function updateHintButton() {
 }
 
 function setBusy(busy) {
-  document.querySelectorAll("#actions button, .mode-switch button, #pr-finish").forEach((b) => (b.disabled = busy));
+  document
+    .querySelectorAll("#actions button, .mode-switch button, #pr-finish, #pf-generate, #pf-refresh")
+    .forEach((b) => (b.disabled = busy));
   $("btn-send").hidden = busy;
   $("btn-stop").hidden = !busy;
 }
 
 function showError(msg) {
+  if (inProfile()) {
+    const box = $("profile-view").querySelector(".pf-error") || $("profile-view").appendChild(Object.assign(document.createElement("div"), { className: "msg error pf-error" }));
+    box.textContent = msg;
+    box.scrollIntoView({ block: "end" });
+    return;
+  }
   addBubble("error", msg);
+}
+
+function updateProviderPill() {
+  const nano = resolveProvider(state.settings) === "nano";
+  $("provider-pill").textContent = nano ? "⚡ on-device" : `✦ ${modelName().replace(/^gemini-/, "")}`;
+  $("provider-pill").title = `Model in use: ${providerLabel(state.settings)} (change in Settings)`;
 }
 
 // ---------------- language ----------------
@@ -144,15 +185,21 @@ const langName = (id) => LANGS[id] || id;
 
 function updateLangNote() {
   $("lang-note").textContent =
-    $("lang").value === "auto" ? (state.editorLang ? `editor: ${langName(state.editorLang)}` : "editor not detected, using Java") : "";
+    $("lang").value === "auto" && !WEB ? (state.editorLang ? `editor: ${langName(state.editorLang)}` : "editor not detected, using Java") : "";
+}
+
+// The code to review / trace / grade: LeetCode's editor in the extension, the code box on the web.
+async function getEditor() {
+  if (WEB) {
+    const code = $("web-code").value;
+    return code.trim() ? { code, lang: currentLangId() } : null;
+  }
+  return readEditor(state.tabId);
 }
 
 // ---------------- problem loading ----------------
 async function refreshProblem() {
-  if (DEMO) {
-    if (state.problem) return;
-    return loadProblem(null, demo.problem.titleSlug, demo.problem);
-  }
+  if (WEB) return;
   const tab = await getActiveTab();
   const slug = slugFromUrl(tab && tab.url);
   if (!slug) return; // not on a problem page: keep showing the last problem
@@ -162,12 +209,12 @@ async function refreshProblem() {
 
 async function loadProblem(tabId, slug, preset) {
   if (state.controller) state.controller.abort();
-  Object.assign(state, { tabId, slug, problem: null, history: [], loading: true });
+  Object.assign(state, { tabId, slug, problem: null, history: [], loading: true, changingProblem: false });
   renderProblem();
   renderHistory();
 
   let res = preset ? { ok: true, q: preset } : null;
-  for (let attempt = 0; !res && attempt < 3; attempt++) {
+  for (let attempt = 0; !res && !WEB && attempt < 3; attempt++) {
     try { res = await fetchProblem(tabId, slug); } catch (e) { res = null; }
     if (!res || !res.ok) { res = null; await new Promise((r) => setTimeout(r, 1500)); }
   }
@@ -182,12 +229,18 @@ async function loadProblem(tabId, slug, preset) {
   state.problemText = problemHtmlToText(res.q.content);
 
   const saved = await store.get([`chat:${slug}`, `hint:${slug}`, `practice:${slug}`]);
-  state.history = saved[`chat:${slug}`] || (DEMO ? demo.history : []);
+  const sample = WEB && preset === demo.problem;
+  state.history = saved[`chat:${slug}`] || (sample ? demo.history : []);
   state.hintLevel = saved[`hint:${slug}`] || 1;
-  state.practice = saved[`practice:${slug}`] || (DEMO ? demo.practice : newSession(DEFAULT_MINUTES));
+  state.practice = saved[`practice:${slug}`] || (sample ? demo.practice : newSession(DEFAULT_MINUTES));
 
-  const ed = DEMO ? demo.editor : await readEditor(tabId);
-  state.editorLang = ed && LANGS[ed.lang] ? ed.lang : null;
+  if (WEB) {
+    if (sample && !$("web-code").value.trim()) $("web-code").value = demo.editor.code;
+    await store.set({ "web:problem": res.q });
+  } else {
+    const ed = await readEditor(tabId);
+    state.editorLang = ed && LANGS[ed.lang] ? ed.lang : null;
+  }
 
   renderProblem();
   renderHistory();
@@ -204,8 +257,64 @@ async function saveChat() {
   });
 }
 
-// ---------------- talking to Gemini ----------------
-const toolsAllowed = () => !DEMO && state.settings.useSubmissions !== false;
+async function logActivity(kind, value) {
+  recordActivity(state.activity, state.problem, kind, value);
+  await store.set({ activity: state.activity });
+}
+
+// ---------------- web version: choosing a problem ----------------
+function webStatus(msg, kind) {
+  $("w-status").textContent = msg;
+  $("w-status").className = `small ${kind || "muted"}`;
+}
+
+async function webLoadSlug(input) {
+  const slug = parseSlugInput(input);
+  if (!slug) return webStatus("Enter a LeetCode problem URL or slug, e.g. two-sum.", "err");
+  if (!state.settings.proxyUrl) {
+    $("w-paste").hidden = false;
+    return webStatus("Loading by URL needs a problem proxy (Settings). For now, paste the statement below.", "err");
+  }
+  webStatus("Loading…");
+  try {
+    const q = await fetchViaProxy(state.settings.proxyUrl, slug);
+    webStatus("");
+    history.replaceState(null, "", `?problem=${encodeURIComponent(slug)}`);
+    await loadProblem(null, q.titleSlug, q);
+  } catch (e) {
+    $("w-paste").hidden = false;
+    webStatus(`${e.message} You can paste the statement instead.`, "err");
+  }
+}
+
+async function webUsePasted() {
+  const text = $("w-text").value.trim();
+  if (text.length < 40) return webStatus("Paste the whole statement, with the examples and constraints.", "err");
+  const q = customProblem($("w-title").value, text);
+  $("w-text").value = ""; $("w-title").value = ""; $("w-paste").hidden = true;
+  webStatus("");
+  history.replaceState(null, "", location.pathname);
+  await loadProblem(null, q.titleSlug, q);
+}
+
+async function initWeb() {
+  document.body.classList.add("web");
+  $("web-hero").hidden = false;
+  $("web-code-box").hidden = false;
+  $("s-proxy-row").hidden = false;
+  $("s-proxy-note").hidden = false;
+  $("s-subs-row").hidden = true; // no LeetCode session on the web
+  $("s-subs-note").hidden = true;
+  const wanted = new URLSearchParams(location.search).get("problem");
+  const { "web:problem": last } = await store.get(["web:problem"]);
+  if (wanted && state.settings.proxyUrl) return webLoadSlug(wanted);
+  if (last) return loadProblem(null, last.titleSlug, last);
+  if (wanted) $("w-slug").value = wanted;
+  renderProblem();
+}
+
+// ---------------- talking to the model ----------------
+const toolsAllowed = () => !WEB && state.settings.useSubmissions !== false && supportsTools(state.settings);
 
 // Runs one tool the model asked for, in the LeetCode tab, and shows its chip.
 function makeToolRunner(bubble, chips) {
@@ -220,14 +329,25 @@ function makeToolRunner(bubble, chips) {
   };
 }
 
+// Shown while Chrome downloads Gemini Nano the first time.
+const progressTo = (bubble) => (p) => renderMarkdown(bubble, `*Downloading the on-device model (one time)… ${Math.round(p * 100)}%*`);
+
+// Checks shared by every request. Returns false (after showing why) if we can't send.
+function canSend() {
+  if (!state.problem) { showError(WEB ? "Pick a problem first (top of the page)." : "Open a LeetCode problem first."); return false; }
+  if (needsKey(state.settings)) { openSettings(); return false; }
+  if (state.controller) return false;
+  return true;
+}
+
 // useTools: let the model look up the user's past submissions first (agent step).
+// Returns true when an answer was received.
 async function send(text, label, useTools = false) {
-  if (!state.problem) return showError("Open a LeetCode problem first.");
-  if (!state.settings.apiKey) { openSettings(); return; }
-  if (state.controller) return;
+  if (!canSend()) return false;
   const practice = inPractice();
   if (practice && state.practice.status !== "running") {
-    return showError("Press ▶ Start to begin the practice round, then use this chat as your AI assistant.");
+    showError("Press ▶ Start to begin the practice round, then use this chat as your AI assistant.");
+    return false;
   }
 
   const slug = state.slug;
@@ -241,6 +361,7 @@ async function send(text, label, useTools = false) {
   state.controller = new AbortController();
   const withTools = useTools && toolsAllowed();
   const chips = [];
+  const memory = state.settings.useMemory !== false ? state.memory : "";
 
   let latest = "", queued = false;
   const onText = (t) => {
@@ -256,23 +377,24 @@ async function send(text, label, useTools = false) {
   };
 
   try {
-    const full = await streamChat({
-      apiKey: state.settings.apiKey,
-      model: state.settings.model || "gemini-2.5-flash",
+    const full = await chat({
+      settings: state.settings,
       system: practice
         ? practiceSystemPrompt(state.problem, state.problemText, withTools)
-        : systemPrompt(state.problem, state.problemText, state.settings.level, withTools),
+        : systemPrompt(state.problem, state.problemText, state.settings.level, withTools, memory),
       history: history.slice(-MAX_HISTORY).map(({ role, text }) => ({ role, text })),
       onText,
       signal: state.controller.signal,
       tools: withTools ? SUBMISSION_TOOLS : null,
       runTool: withTools ? makeToolRunner(bubble, chips) : null,
+      onProgress: progressTo(bubble),
     });
     renderMarkdown(bubble, full);
     history.push({ role: "model", text: full, tools: chips });
     await saveChat();
+    return true;
   } catch (e) {
-    if (slug !== state.slug) return; // the user opened another problem: nothing to show or save here
+    if (slug !== state.slug) return false; // the user opened another problem: nothing to show or save here
     if (e.name === "AbortError" && latest) {
       const partial = latest + "\n\n> ⏹ *Stopped.*";
       renderMarkdown(bubble, partial);
@@ -284,6 +406,58 @@ async function send(text, label, useTools = false) {
       history.pop(); // drop the unanswered question so a retry starts clean
       if (e.name !== "AbortError") showError(e.message || String(e));
     }
+    return false;
+  } finally {
+    bubble.classList.remove("streaming");
+    state.controller = null;
+    setBusy(false);
+  }
+}
+
+// 🎬 Visualize / 🐞 Trace my code: structured JSON trace -> animated player.
+async function visualize(target) {
+  if (!canSend()) return;
+  let ed = null;
+  if (target === "mine") {
+    ed = await getEditor();
+    if (!ed || !ed.code.trim()) {
+      return showError(WEB ? "Write or paste your code in the “Your code” box first." : "Couldn't read the code editor. Keep the LeetCode tab open with your code in it.");
+    }
+  }
+  const input = $("input").value.trim();
+  if (input) $("input").value = "";
+  const label = `${target === "mine" ? "🐞 Trace my code" : "🎬 Visualize the solution"}${input ? ` on ${input}` : ""}`;
+
+  const slug = state.slug;
+  state.history.push({ role: "user", text: label, label });
+  addBubble("user", label);
+  const bubble = addBubble("model", "*Building the dry run…*");
+  bubble.classList.add("streaming");
+  setBusy(true);
+  state.controller = new AbortController();
+  try {
+    const text = await json({
+      settings: state.settings,
+      system: traceSystemPrompt(problemBlock(state.problem, state.problemText)),
+      prompt: tracePrompt({ target, lang: ed && langName(ed.lang), code: ed && ed.code, input }),
+      schema: TRACE_SCHEMA,
+      signal: state.controller.signal,
+      onProgress: progressTo(bubble),
+    });
+    if (slug !== state.slug) return;
+    const trace = parseTrace(text);
+    if (!trace) throw new Error("The dry run didn't come back in a usable shape. Try again.");
+    state.history.push({ role: "model", text: traceSummary(trace), trace });
+    await saveChat();
+    await logActivity("visualize");
+    const player = renderTrace(trace);
+    bubble.replaceWith(player);
+    player.scrollIntoView({ block: "start" });
+  } catch (e) {
+    if (slug !== state.slug) return;
+    bubble.remove();
+    state.history.pop();
+    if (e.name !== "AbortError") showError(e.message || String(e));
   } finally {
     bubble.classList.remove("streaming");
     state.controller = null;
@@ -302,39 +476,57 @@ async function runMode(mode) {
       const n = state.hintLevel;
       state.hintLevel++;
       updateHintButton();
-      await send(MODES.hint.prompt(n), MODES.hint.label(n), true);
-      // Give the hint back if the request failed.
-      if (state.history.at(-1)?.role !== "model") { state.hintLevel = n; updateHintButton(); }
+      const ok = await send(MODES.hint.prompt(n), MODES.hint.label(n), true);
+      if (!ok) { state.hintLevel = n; updateHintButton(); } // give the hint back if it didn't arrive
+      else await logActivity("hint", n);
       return saveChat();
     }
     case "topics":
       return send(MODES.topics.prompt(langName(lang)), MODES.topics.label);
-    case "code":
-      return send(MODES.code.prompt(langName(lang), starterSnippet(state.problem, lang)), `${MODES.code.label} (${langName(lang)})`);
+    case "code": {
+      const ok = await send(MODES.code.prompt(langName(lang), starterSnippet(state.problem, lang)), `${MODES.code.label} (${langName(lang)})`);
+      if (ok) await logActivity("code");
+      return;
+    }
     case "review": {
-      const ed = DEMO ? demo.editor : await readEditor(state.tabId);
+      const ed = await getEditor();
       if (!ed || !ed.code.trim()) {
-        return showError("Couldn't read the code editor. Keep the LeetCode tab open with your code in it, or paste your code in the box below and ask \"review this\".");
+        return showError(WEB
+          ? "Paste your code in the “Your code” box first."
+          : "Couldn't read the code editor. Keep the LeetCode tab open with your code in it, or paste your code in the box below and ask \"review this\".");
       }
       if (LANGS[ed.lang]) state.editorLang = ed.lang;
       updateLangNote();
-      return send(MODES.review.prompt(langName(ed.lang), ed.code), MODES.review.label, true);
+      const ok = await send(MODES.review.prompt(langName(ed.lang), ed.code), MODES.review.label, true);
+      if (ok) await logActivity("review");
+      return;
     }
+    case "visualize":
+      return visualize("solution");
+    case "trace":
+      return visualize("mine");
   }
 }
 
-// ---------------- practice mode ----------------
+// ---------------- views ----------------
 function setView(view) {
   state.view = view;
   store.set({ view });
   renderPractice();
+  if (view === "profile") loadStats();
   renderHistory();
 }
 
 function renderPractice() {
   const p = state.practice;
-  $("tutor-controls").hidden = inPractice();
+  const profile = inProfile();
+  $("tutor-controls").hidden = inPractice() || profile;
   $("practice-controls").hidden = !inPractice();
+  $("chat").hidden = profile;
+  $("composer").hidden = profile;
+  $("profile-view").hidden = !profile;
+  $("problem").hidden = profile;
+  $("web-code-box").hidden = !WEB || profile;
   document.querySelectorAll(".mode-switch button").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
   $("input").placeholder = inPractice()
     ? "Ask your AI assistant… (every prompt is logged)"
@@ -357,13 +549,15 @@ function updateClock() {
   $("pr-clock").textContent = formatClock(ms);
   $("pr-clock").classList.toggle("low", p.status === "running" && ms < 5 * 60000);
   const prompts = `${p.log.length} prompt${p.log.length === 1 ? "" : "s"} logged`;
+  const where = WEB ? "Write your solution in the “Your code” box." : "Solve it in the LeetCode editor.";
   $("pr-status").textContent =
     p.status === "idle" ? "Set a time limit and press Start. The chat becomes your AI assistant."
-    : p.status === "running" ? (ms <= 0 ? `Time's up. Finish when ready. ${prompts}.` : `${prompts}. Solve it in the LeetCode editor.`)
+    : p.status === "running" ? (ms <= 0 ? `Time's up. Finish when ready. ${prompts}.` : `${prompts}. ${where}`)
     : `Finished: ${formatClock(ms)} used of ${p.minutes}:00. ${prompts}.`;
 }
 
 async function startPractice() {
+  if (!state.problem) return showError(WEB ? "Pick a problem first (top of the page)." : "Open a LeetCode problem first.");
   const minutes = Math.min(120, Math.max(5, Math.round(+$("pr-minutes").value) || DEFAULT_MINUTES));
   state.practice = { ...newSession(minutes), status: "running", startedAt: Date.now() };
   await saveChat();
@@ -394,7 +588,7 @@ async function latestSubmission(runner) {
 }
 
 async function finishPractice() {
-  if (!state.settings.apiKey) return openSettings();
+  if (needsKey(state.settings)) return openSettings();
   if (state.controller) return;
   const p = state.practice;
   const slug = state.slug;
@@ -408,21 +602,22 @@ async function finishPractice() {
   state.controller = new AbortController();
   const chips = [];
   try {
-    const editor = DEMO ? demo.editor : await readEditor(state.tabId);
+    const editor = await getEditor();
     const submission = await latestSubmission(makeToolRunner(bubble, chips));
-    const text = await generateJson({
-      apiKey: state.settings.apiKey,
-      model: state.settings.model || "gemini-2.5-flash",
+    const text = await json({
+      settings: state.settings,
       system: feedbackSystemPrompt(state.problem, state.problemText),
       prompt: feedbackPrompt({ session: p, usedTime: formatClock(p.endedAt - p.startedAt), editor, submission }),
       schema: SCORECARD_SCHEMA,
       signal: state.controller.signal,
+      onProgress: progressTo(bubble),
     });
     if (slug !== state.slug) return;
     p.scorecard = parseScorecard(text);
     p.rawFeedback = p.scorecard ? null : text || "(The reply was empty.)";
     p.tools = chips;
     await saveChat();
+    if (p.scorecard) await logActivity("practice", p.scorecard.overallScore);
     renderHistory();
   } catch (e) {
     if (slug !== state.slug) return;
@@ -453,11 +648,119 @@ function renderFeedback() {
   el.scrollIntoView({ block: "start" });
 }
 
+// ---------------- profile view ----------------
+const node = (tag, className, text) => Object.assign(document.createElement(tag), className ? { className } : {}, text != null ? { textContent: text } : {});
+
+// LeetCode stats come from any open leetcode.com tab (signed in).
+async function loadStats(force) {
+  if (WEB || state.statsLoading || (state.stats && !force)) return;
+  const tab = await getActiveTab();
+  const tabId = tab && isLeetCodeUrl(tab.url) ? tab.id : state.tabId;
+  if (!tabId) { state.stats = { ok: false, error: "Open any leetcode.com page to include your LeetCode stats." }; return renderProfileView(); }
+  state.statsLoading = true;
+  renderProfileView();
+  try { state.stats = await getProfileStats(tabId); }
+  catch (e) { state.stats = { ok: false, error: e.message }; }
+  state.statsLoading = false;
+  renderProfileView();
+}
+
+function renderProfileView() {
+  if (!inProfile()) return;
+  const root = $("profile-view");
+  root.replaceChildren();
+
+  const head = node("div", "pf-head");
+  head.append(node("h3", null, "Your skill profile"));
+  const gen = node("button", "primary", state.plan ? "↻ Update my study plan" : "✨ Build my study plan");
+  gen.id = "pf-generate";
+  gen.onclick = generatePlan;
+  head.append(gen);
+  root.append(head);
+
+  // From LeetCode
+  const st = state.stats;
+  if (WEB) {
+    root.append(node("p", "muted small", "The web version uses your activity in this browser. In the extension, your LeetCode stats are added too."));
+  } else if (state.statsLoading) {
+    root.append(node("p", "muted small", "Reading your LeetCode stats…"));
+  } else if (st && st.ok) {
+    const tone = { Easy: "good", Medium: "mid", Hard: "low" };
+    root.append(renderBars(`Solved on LeetCode (@${st.username})`, st.solved.map((s) => ({ label: s.difficulty, value: s.count, tone: tone[s.difficulty] }))));
+    if (st.tags.length) root.append(renderBars("Top topics you've solved", st.tags.slice(0, 8).map((t) => ({ label: t.tag, value: t.solved }))));
+  } else if (st) {
+    const p = node("p", "muted small", `${st.error} `);
+    const retry = node("button", "link small", "Retry");
+    retry.id = "pf-refresh";
+    retry.onclick = () => loadStats(true);
+    p.append(retry);
+    root.append(p);
+  }
+
+  // From the local activity log
+  const tags = tagSummary(state.activity).filter((t) => t.hints || t.codes).slice(0, 8);
+  const problems = Object.keys(state.activity).length;
+  if (tags.length) {
+    root.append(renderBars("Where you asked for the most help (hints + full solutions)", tags.map((t) => ({ label: t.tag, value: t.hints + t.codes, tone: "mid" }))));
+  } else {
+    root.append(node("p", "muted small", `${problems ? `${problems} problem${problems > 1 ? "s" : ""} logged so far.` : "No activity logged yet."} Use hints, reviews, Visualize and Practice and this fills in.`));
+  }
+
+  if (state.plan) {
+    root.append(renderPlan(state.plan));
+    if (state.memory) {
+      const mem = node("div", "pf-card pf-memory");
+      mem.append(node("div", "sc-label", "🧠 What the mentor remembers about you"), node("p", "sc-comment", state.memory));
+      const forget = node("button", "link small", "Forget this");
+      forget.onclick = async () => { state.memory = ""; await store.remove(["profile:memory"]); renderProfileView(); };
+      mem.append(forget);
+      if (state.settings.useMemory === false) mem.append(node("p", "muted small", "Memory is off in Settings, so Tutor answers don't use it."));
+      root.append(mem);
+    }
+    root.append(node("p", "muted small", `Plan made ${new Date(state.plan.createdAt).toLocaleDateString()}.`));
+  }
+}
+
+async function generatePlan() {
+  if (needsKey(state.settings)) return openSettings();
+  if (state.controller) return;
+  if (!Object.keys(state.activity).length && !(state.stats && state.stats.ok)) {
+    return showError("There's no data to plan from yet. Work on a few problems (hints, reviews, Practice) or open leetcode.com while signed in.");
+  }
+  setBusy(true);
+  state.controller = new AbortController();
+  const btn = $("pf-generate");
+  if (btn) btn.textContent = "Thinking about your progress…";
+  try {
+    const text = await json({
+      settings: state.settings,
+      system: PLAN_SYSTEM,
+      prompt: planPrompt({ activity: state.activity, stats: state.stats }),
+      schema: PLAN_SCHEMA,
+      signal: state.controller.signal,
+    });
+    const plan = parsePlan(text);
+    if (!plan) throw new Error("The plan didn't come back in a usable shape. Try again.");
+    state.plan = plan;
+    state.memory = plan.memory;
+    await store.set({ "profile:plan": plan, "profile:memory": plan.memory });
+  } catch (e) {
+    if (e.name !== "AbortError") { renderProfileView(); return showError(e.message || String(e)); }
+  } finally {
+    state.controller = null;
+    setBusy(false);
+  }
+  renderProfileView();
+}
+
 // ---------------- settings ----------------
 async function loadSettings() {
-  const { settings, view } = await store.get(["settings", "view"]);
-  Object.assign(state.settings, settings || {});
-  if (view === "practice") state.view = view;
+  const r = await store.get(["settings", "view", "activity", "profile:plan", "profile:memory"]);
+  Object.assign(state.settings, r.settings || {});
+  if (r.view === "practice" || r.view === "profile") state.view = r.view;
+  state.activity = r.activity || {};
+  state.plan = r["profile:plan"] || null;
+  state.memory = r["profile:memory"] || "";
 }
 
 function setModelOptions(names, selected) {
@@ -472,14 +775,26 @@ function setStatus(msg, kind) {
   $("s-status").className = `small ${kind || ""}`;
 }
 
-function openSettings() {
+const NANO_TEXT = {
+  available: "✓ On-device model is ready on this computer.",
+  downloadable: "On-device model can be used. Chrome downloads it (about 2-4 GB) the first time you ask something.",
+  downloading: "Chrome is downloading the on-device model…",
+  unavailable: "On-device model isn't available here. It needs desktop Chrome 138+ (extension) or 148+ (web), and a GPU with more than 4 GB VRAM or 16 GB RAM.",
+};
+
+async function openSettings() {
+  $("s-provider").value = state.settings.provider || "auto";
   $("s-key").value = state.settings.apiKey;
   $("s-level").value = state.settings.level;
   $("s-lang").value = state.settings.lang;
   $("s-subs").checked = state.settings.useSubmissions !== false;
-  setModelOptions([], state.settings.model || "gemini-2.5-flash");
-  setStatus(state.settings.apiKey ? "" : "Add your free Gemini API key to get started.");
+  $("s-memory").checked = state.settings.useMemory !== false;
+  $("s-proxy").value = state.settings.proxyUrl || "";
+  setModelOptions([], modelName());
+  setStatus(needsKey(state.settings) ? "Add your free Gemini API key, or choose the on-device model." : "");
   $("settings").hidden = false;
+  $("s-nano").textContent = "Checking on-device AI…";
+  $("s-nano").textContent = NANO_TEXT[await nanoAvailability()] || "";
 }
 
 async function loadModelList() {
@@ -503,14 +818,20 @@ async function saveSettings() {
   if (key && key !== state.settings.apiKey && $("s-model").options.length <= 1) {
     if (!(await loadModelList())) return;
   }
+  const provider = $("s-provider").value;
+  if (provider === "gemini" && !key) return setStatus("The Gemini API needs a key. Paste one, or pick the on-device model.", "err");
   state.settings = {
+    provider,
     apiKey: key,
     model: $("s-model").value,
     level: $("s-level").value,
     lang: $("s-lang").value,
     useSubmissions: $("s-subs").checked,
+    useMemory: $("s-memory").checked,
+    proxyUrl: $("s-proxy").value.trim().replace(/\/+$/, ""),
   };
   await store.set({ settings: state.settings });
+  updateProviderPill();
   $("settings").hidden = true;
 }
 
@@ -528,6 +849,12 @@ function bind() {
   });
   $("btn-stop").onclick = () => state.controller && state.controller.abort();
   $("btn-clear").onclick = async () => {
+    if (inProfile()) {
+      if (!confirm("Clear your activity log, study plan and the mentor's memory?")) return;
+      Object.assign(state, { activity: {}, plan: null, memory: "" });
+      await store.remove(["activity", "profile:plan", "profile:memory"]);
+      return renderProfileView();
+    }
     if (!state.slug) return;
     if (inPractice()) {
       if (confirm("Reset this practice session? The prompt log and feedback will be deleted.")) await resetPractice();
@@ -539,6 +866,7 @@ function bind() {
     renderHistory(); updateHintButton();
   };
   $("btn-settings").onclick = openSettings;
+  $("provider-pill").onclick = openSettings;
   $("s-cancel").onclick = () => ($("settings").hidden = true);
   $("s-load").onclick = loadModelList;
   $("s-save").onclick = saveSettings;
@@ -549,7 +877,14 @@ function bind() {
   $("pr-new").onclick = resetPractice;
   setInterval(() => inPractice() && updateClock(), 1000);
 
-  if (!DEMO) {
+  if (WEB) {
+    $("w-load").onclick = () => webLoadSlug($("w-slug").value);
+    $("w-slug").addEventListener("keydown", (e) => e.key === "Enter" && $("w-load").click());
+    $("w-paste-toggle").onclick = () => ($("w-paste").hidden = !$("w-paste").hidden);
+    $("w-use").onclick = webUsePasted;
+    $("w-sample").onclick = () => { history.replaceState(null, "", location.pathname); loadProblem(null, demo.problem.titleSlug, demo.problem); };
+    $("p-change").onclick = () => { state.changingProblem = !state.changingProblem; renderProblem(); };
+  } else {
     chrome.tabs.onActivated.addListener(() => refreshProblem());
     chrome.tabs.onUpdated.addListener((_id, info, tab) => {
       if (tab.active && (info.url || info.status === "complete")) refreshProblem();
@@ -563,8 +898,12 @@ function bind() {
   await loadSettings();
   $("lang").value = state.settings.lang;
   bind();
+  updateProviderPill();
   renderPractice();
   renderProblem();
-  await refreshProblem();
-  if (!state.settings.apiKey && !DEMO) openSettings();
+  if (WEB) await initWeb();
+  else await refreshProblem();
+  if (state.view === "profile") { loadStats(); renderProfileView(); }
+  // First run: no key and no on-device model means nothing can answer yet, so show Settings.
+  if (!WEB && !state.settings.apiKey && (needsKey(state.settings) || (await nanoAvailability()) === "unavailable")) openSettings();
 })();

@@ -86,7 +86,18 @@ export function pickDefaultModel(names) {
   const stable = names.filter((n) => !/(preview|exp|\d{3,})/.test(n));
   const flash = stable.filter((n) => /-flash$/.test(n)).sort(byNewest);
   const lite = stable.filter((n) => /-flash-lite$/.test(n)).sort(byNewest);
-  return flash[0] || lite[0] || names[0] || "gemini-2.5-flash";
+  return flash[0] || lite[0] || names[0] || DEFAULT_MODEL;
+}
+
+// Used until the user loads the model list. Google keeps this alias pointed at the current Flash model.
+export const DEFAULT_MODEL = "gemini-flash-latest";
+
+// Gemini 3 and newer are tuned for the default temperature (1.0); lowering it can make them loop.
+export function majorVersion(model) {
+  return Number((/gemini-(\d+)/.exec(model || "") || [0, 0])[1]);
+}
+function sampling(model, temperature) {
+  return majorVersion(model) >= 3 || /latest/.test(model || "") ? {} : { temperature };
 }
 
 // One streamed model turn. Text is passed to onText as it arrives; function calls are collected.
@@ -141,7 +152,7 @@ export async function streamChat({ apiKey, model, system, history, onText, signa
     const body = {
       systemInstruction: { parts: [{ text: system }] },
       contents,
-      generationConfig: { temperature: 0.4, maxOutputTokens: 8192 },
+      generationConfig: { ...sampling(model, 0.4), maxOutputTokens: 8192 },
     };
     if (useTools) {
       body.tools = tools;
@@ -184,11 +195,25 @@ export async function generateJson({ apiKey, model, system, prompt, schema, sign
     body: {
       systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 4096, responseMimeType: "application/json", responseSchema: schema },
+      // Thinking models spend part of maxOutputTokens on reasoning, so leave plenty of room for the JSON itself.
+      generationConfig: {
+        ...sampling(model, 0.2),
+        maxOutputTokens: 16384,
+        responseMimeType: "application/json",
+        responseSchema: schema,
+      },
     },
   });
   const json = await res.json();
   const cand = json.candidates && json.candidates[0];
-  const parts = (cand && cand.content && cand.content.parts) || [];
-  return parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("");
+  if (!cand) {
+    const why = json.promptFeedback && json.promptFeedback.blockReason;
+    throw new Error(why ? `Gemini blocked this request (${why}).` : "Gemini returned no answer. Try again.");
+  }
+  const parts = (cand.content && cand.content.parts) || [];
+  const text = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("");
+  if (cand.finishReason === "MAX_TOKENS") {
+    throw new Error("The answer was too long and got cut off. Try again, or pick a Flash (not Flash-Lite) model in Settings.");
+  }
+  return text;
 }

@@ -49,6 +49,35 @@ O(m·n) time, O(m·n) space. Fine for the constraints.`,
   },
 ];
 
+// A "Trace my code" result, to preview the animated dry run without an API key.
+const g = (rows) => JSON.stringify(rows);
+history.push(
+  { role: "user", label: "🐞 Trace my code on [[0,0],[0,0]]", text: "🐞 Trace my code on [[0,0],[0,0]]" },
+  {
+    role: "model",
+    text: "(Visual dry run shown in the panel) Your code on a 2×2 empty grid returns 4 instead of 2.",
+    trace: {
+      title: "Your code on a 2×2 empty grid",
+      input: "grid = [[0,0],[0,0]]",
+      idea: "ways[i][j] = dp[i][j][0] + dp[i][j][1], the number of ways to reach each cell. Watch the start cell.",
+      steps: [
+        { line: "dp[0][0][0] = 1; dp[0][0][1] = 1;", note: "Both directions are seeded, so the start already counts 2 ways. It should be 1: an empty start cell has only one way to begin.",
+          vars: [{ name: "ways", kind: "grid", value: g([[2, 0], [0, 0]]), highlight: [0], pointers: [] }, { name: "expected at start", kind: "value", value: "1", highlight: [], pointers: [] }] },
+        { line: "ways[0][1] += ways[0][0]   // move right", note: "Every way into (0,0) carries over to (0,1), including the extra one.",
+          vars: [{ name: "ways", kind: "grid", value: g([[2, 2], [0, 0]]), highlight: [1], pointers: [] }, { name: "expected at start", kind: "value", value: "1", highlight: [], pointers: [] }] },
+        { line: "ways[1][0] += ways[0][0]   // move down", note: "Same for the cell below: 2 instead of 1.",
+          vars: [{ name: "ways", kind: "grid", value: g([[2, 2], [2, 0]]), highlight: [2], pointers: [] }, { name: "expected at start", kind: "value", value: "1", highlight: [], pointers: [] }] },
+        { line: "ways[1][1] = ways[0][1] + ways[1][0]", note: "The target adds both neighbours: 2 + 2 = 4.",
+          vars: [{ name: "ways", kind: "grid", value: g([[2, 2], [2, 4]]), highlight: [3], pointers: [] }, { name: "expected at start", kind: "value", value: "1", highlight: [], pointers: [] }] },
+        { line: "return ways[m-1][n-1]   // 4, expected 2", note: "This is where it goes wrong: every path was counted twice because of the double seed. Delete dp[0][0][1] = 1.",
+          vars: [{ name: "returned", kind: "value", value: "4", highlight: [], pointers: [] }, { name: "expected", kind: "value", value: "2", highlight: [], pointers: [] }] },
+      ],
+      answer: "4 (expected 2)",
+      complexity: "O(m·n) time and space: fine for the constraints once the seed is fixed.",
+    },
+  }
+);
+
 // A finished Practice round, to preview the scorecard.
 const start = Date.parse("2026-11-20T18:00:00Z");
 export const practice = {

@@ -1,24 +1,44 @@
 {
   "manifest_version": 3,
   "name": "LeetCode Mentor",
-  "version": "1.1.0",
-  "description": "Explains LeetCode problems step by step with Gemini: hints, logic, code review, and a timed AI-assisted Practice interview mode.",
-  "permissions": ["sidePanel", "storage", "scripting", "tabs"],
+  "version": "2.0.0",
+  "description": "AI mentor for LeetCode: hints, animated dry runs, code review, mock interviews and a study plan. Gemini or on-device AI.",
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "scripting",
+    "tabs"
+  ],
   "host_permissions": [
     "https://leetcode.com/*",
     "https://leetcode.cn/*",
     "https://generativelanguage.googleapis.com/*"
   ],
-  "background": { "service_worker": "background.js" },
-  "side_panel": { "default_path": "sidepanel.html" },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
   "action": {
     "default_title": "Open LeetCode Mentor",
-    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" }
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
   },
-  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "commands": {
     "_execute_action": {
-      "suggested_key": { "default": "Alt+M" },
+      "suggested_key": {
+        "default": "Alt+M"
+      },
       "description": "Open LeetCode Mentor"
     }
   }

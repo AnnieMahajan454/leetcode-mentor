@@ -4,15 +4,22 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>LeetCode Mentor</title>
+  <meta name="description" content="An AI mentor for LeetCode: hints, animated dry runs, code review, AI-assisted mock interviews and a personal study plan. Runs on Gemini or on-device Gemini Nano." />
+  <link rel="icon" href="icons/icon32.png" />
   <link rel="stylesheet" href="sidepanel.css" />
   <script src="lib/marked.js"></script>
   <script src="lib/purify.js"></script>
   <script type="module" src="sidepanel.js"></script>
 </head>
 <body>
+  <div id="web-hero" class="web-hero" hidden>
+    <b>LeetCode Mentor</b> runs here in your browser with your own free Gemini key, or fully on-device with Chrome's Gemini Nano.
+    For live problems, your editor and your submissions, <a href="https://github.com/AnnieMahajan454/leetcode-mentor#install" target="_blank" rel="noopener">install the Chrome extension</a>.
+  </div>
   <header class="top">
     <div class="brand"><img src="icons/icon32.png" alt="" /> LeetCode Mentor</div>
     <div class="top-actions">
+      <span id="provider-pill" class="pill small" title="Model in use (change in Settings)"></span>
       <button id="btn-clear" class="icon" title="Clear this problem's chat">🗑</button>
       <button id="btn-settings" class="icon" title="Settings">⚙</button>
     </div>
@@ -22,6 +29,7 @@
   <nav class="mode-switch" aria-label="Mode">
     <button id="view-tutor" data-view="tutor" class="active"><b>🎓 Tutor</b><span>step-by-step help</span></button>
     <button id="view-practice" data-view="practice"><b>⏱ Practice</b><span>AI-assisted interview</span></button>
+    <button id="view-profile" data-view="profile"><b>📈 Profile</b><span>skills &amp; study plan</span></button>
   </nav>
 
   <!-- Problem card -->
@@ -30,8 +38,27 @@
       Open any problem on <b>leetcode.com/problems/…</b> and it will show up here.
     </div>
     <div id="problem-info" hidden>
-      <div class="p-title"><span id="p-title"></span> <span id="p-diff" class="diff"></span></div>
+      <div class="p-title"><span id="p-title"></span> <span id="p-diff" class="diff"></span>
+        <button id="p-change" class="link small" type="button" hidden>change</button></div>
       <div id="p-tags" class="tags"></div>
+    </div>
+    <!-- Web version only: pick a problem -->
+    <div id="web-loader" class="web-loader" hidden>
+      <div class="row">
+        <input id="w-slug" placeholder="LeetCode URL or slug, e.g. two-sum" />
+        <button id="w-load" type="button" class="primary">Load</button>
+      </div>
+      <div class="row small">
+        <button id="w-paste-toggle" type="button" class="link">✍ Paste a problem statement</button>
+        <span class="muted">or</span>
+        <button id="w-sample" type="button" class="link">try a sample</button>
+      </div>
+      <div id="w-paste" hidden>
+        <input id="w-title" placeholder="Title (optional)" />
+        <textarea id="w-text" rows="6" placeholder="Paste the full problem statement with examples and constraints"></textarea>
+        <div class="row end"><button id="w-use" type="button" class="primary">Use this problem</button></div>
+      </div>
+      <div id="w-status" class="small muted"></div>
     </div>
   </section>
 
@@ -44,6 +71,8 @@
     <button data-mode="topics">📚 Topics &amp; traps</button>
     <button data-mode="code">💻 Write code</button>
     <button data-mode="review">🔍 Review my code</button>
+    <button data-mode="visualize" class="new">🎬 Visualize</button>
+    <button data-mode="trace">🐞 Trace my code</button>
   </section>
   <div class="lang-row">
     <label>Language
@@ -52,6 +81,12 @@
     <span id="lang-note" class="muted small"></span>
   </div>
   </div>
+
+  <!-- Web version only: the code box stands in for LeetCode's editor -->
+  <details id="web-code-box" class="web-code" hidden>
+    <summary class="small">Your code <span class="muted">(used by Review, Trace and Practice grading)</span></summary>
+    <textarea id="web-code" rows="8" spellcheck="false" placeholder="Paste or write your solution here"></textarea>
+  </details>
 
   <!-- Practice mode controls -->
   <section id="practice-controls" class="practice" hidden>
@@ -76,8 +111,9 @@
         <li><b>Topics &amp; traps</b>: every concept from scratch, plus common interview mistakes.</li>
         <li><b>Write code</b>: a commented solution with a line-by-line <i>why</i>.</li>
         <li><b>Review my code</b>: reads your editor, finds bugs and shows a failing input.</li>
+        <li><b>Visualize</b>: an animated dry run of the solution. <b>Trace my code</b> replays <i>your</i> code step by step and stops where it goes wrong.</li>
       </ol>
-      <p class="muted">Ask anything below, e.g. <i>"why do we cast to long here?"</i></p>
+      <p class="muted">Ask anything below, e.g. <i>"why do we cast to long here?"</i>. Tip: type an input like <code>[3,2,4], 6</code> in the box, then press Visualize to trace that input.</p>
     </div>
     <div id="practice-welcome" class="welcome" hidden>
       <h3>AI-assisted interview</h3>
@@ -91,7 +127,10 @@
     </div>
   </main>
 
-  <footer class="composer">
+  <!-- Profile view -->
+  <section id="profile-view" class="profile" hidden></section>
+
+  <footer class="composer" id="composer">
     <textarea id="input" rows="2" placeholder="Ask a follow-up… (Enter to send, Shift+Enter for new line)"></textarea>
     <button id="btn-send" class="primary">Send</button>
     <button id="btn-stop" class="danger" hidden>Stop</button>
@@ -101,6 +140,15 @@
   <div id="settings" class="overlay" hidden>
     <div class="sheet">
       <h2>Settings</h2>
+      <label>AI model runs on
+        <select id="s-provider">
+          <option value="auto">Auto: Gemini API if a key is saved, else on-device</option>
+          <option value="gemini">Gemini API (best quality, reads your submissions)</option>
+          <option value="nano">On-device Gemini Nano (free, offline, private)</option>
+        </select>
+      </label>
+      <p id="s-nano" class="muted small"></p>
+
       <label>Gemini API key
         <input id="s-key" type="password" placeholder="Paste your free key" autocomplete="off" />
       </label>
@@ -126,11 +174,22 @@
         <select id="s-lang"></select>
       </label>
 
-      <label class="check">
+      <label class="check" id="s-subs-row">
         <input id="s-subs" type="checkbox" checked />
         Use my past submissions
       </label>
-      <p class="muted small">For hints, code reviews and follow-ups, the mentor may look up your recent LeetCode submissions for this problem (status, failing test, code) to personalise its answer. Turn this off to keep them private.</p>
+      <p class="muted small" id="s-subs-note">For hints, code reviews and follow-ups, the mentor may look up your recent LeetCode submissions for this problem (status, failing test, code) to personalise its answer. Turn this off to keep them private.</p>
+
+      <label class="check">
+        <input id="s-memory" type="checkbox" checked />
+        Remember my weak spots across problems
+      </label>
+      <p class="muted small">Uses the short note saved with your study plan (📈 Profile) in every Tutor answer.</p>
+
+      <label id="s-proxy-row" hidden>Problem proxy URL (optional)
+        <input id="s-proxy" placeholder="https://your-worker.workers.dev" autocomplete="off" />
+      </label>
+      <p id="s-proxy-note" class="muted small" hidden>Browsers can't read LeetCode directly from another site. Deploy the free Cloudflare Worker in <code>proxy/</code> and paste its URL here to load problems by URL, or paste the statement instead.</p>
 
       <p class="muted small">Privacy: on Gemini's free tier, Google may use prompts to improve its models. Only the problem text, your questions, your code (when you click Review) and, if the option above is on, your past submissions are sent.</p>
       <div id="s-status" class="small"></div>

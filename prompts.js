@@ -28,7 +28,7 @@ const LEVELS = {
 // ---------- shared ----------
 
 // The problem itself, given to every prompt (Tutor and Practice).
-function problemBlock(problem, problemText) {
+export function problemBlock(problem, problemText) {
   const tags = (problem.topicTags || []).map((t) => t.name).join(", ") || "not provided";
   const lcHints = (problem.hints || []).length ? problem.hints.map((h, i) => `${i + 1}. ${h}`).join("\n") : "none";
   return `## The problem
@@ -54,7 +54,11 @@ You can call tools that read the student's own LeetCode submissions: get_my_subm
 
 // ---------- Tutor mode ----------
 
-export function systemPrompt(problem, problemText, level, useTools) {
+// Long-term learner memory from the Skill profile (written by the model, confirmed by the plan the student generated).
+const memoryBlock = (memory) =>
+  memory ? `\n## What you know about this student from earlier problems\n${memory}\nUse it only where it fits this problem (e.g. extra care on a known weak spot). Don't mention this note.\n` : "";
+
+export function systemPrompt(problem, problemText, level, useTools, memory) {
   return `You are **LeetCode Mentor**, a patient, honest coding teacher helping a student truly understand LeetCode problems.
 
 ## How you teach
@@ -66,7 +70,7 @@ export function systemPrompt(problem, problemText, level, useTools) {
 - Formatting: Markdown with ### headings, short paragraphs, bullets, tables for traces, fenced code blocks with a language tag. No filler like "Great question!". No closing summaries that repeat what you said.
 - State time and space complexity with a one-line reason.
 - ${LEVELS[level] || LEVELS.beginner}
-${useTools ? `\n${PAST_ATTEMPTS}\n` : ""}
+${memoryBlock(memory)}${useTools ? `\n${PAST_ATTEMPTS}\n` : ""}
 ${problemBlock(problem, problemText)}`;
 }
 

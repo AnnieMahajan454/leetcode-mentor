@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.0.0 (2026-12-17)
+
+### Added
+- 🎬 **Visualize** and 🐞 **Trace my code**: the model returns a JSON execution trace (`TRACE_SCHEMA`) and the panel animates it with play/pause, a scrubber, highlighted cells, named pointers and change highlighting. Trace my code replays your own code and marks the step where it goes wrong. Text typed in the input box is used as the input to trace.
+- 📈 **Profile** view: LeetCode stats (solved per difficulty and topic, via `matchedUser`), a local activity log, and a 7-day study plan (`PLAN_SCHEMA`) with strengths and weak spots backed by your numbers.
+- **Long-term memory**: the plan's memory note is added to Tutor prompts. Visible and deletable in Profile, with a Settings switch.
+- ⚡ **On-device AI** through Chrome's Prompt API (Gemini Nano), with streaming, structured output (`responseConstraint`) and download progress. New "AI model runs on" setting: Auto, Gemini API or On-device.
+- `ai.js` provider router so every feature works on both models.
+- 🌐 **Web version** for GitHub Pages: pick a problem by pasting its statement or by URL through an optional Cloudflare Worker (`proxy/`), a code box for Review, Trace and Practice, and a no-key sample with a preview dry run.
+- Model pill in the header showing which model answers.
+- Unit tests (`npm test`), CI, a GitHub Pages deploy workflow and a release workflow that attaches the extension zip. `PRIVACY.md` and a store listing in `store/`.
+
+### Fixed
+- Practice scorecards could come back cut off or empty on thinking models: JSON calls now leave room for reasoning tokens and report truncation clearly instead of showing a broken reply.
+- Gemini 3+ models were sent `temperature: 0.4`, which Google advises against for them (it can cause loops). They now keep their default.
+- A hint could be used up without an answer if the request never started (e.g. no key yet).
+- The default model fell back to `gemini-2.5-flash`; it now uses the `gemini-flash-latest` alias until models are loaded.
+- The chat jumped to the wrong place after switching between Tutor and Practice.
+- The README's LinkedIn link was a placeholder.
+
 ## 1.1.0 (2026-11-25)
 
 ### Added
