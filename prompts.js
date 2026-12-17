@@ -58,7 +58,10 @@ You can call tools that read the student's own LeetCode submissions: get_my_subm
 const memoryBlock = (memory) =>
   memory ? `\n## What you know about this student from earlier problems\n${memory}\nUse it only where it fits this problem (e.g. extra care on a known weak spot). Don't mention this note.\n` : "";
 
-export function systemPrompt(problem, problemText, level, useTools, memory, retrieved = "") {
+// Small on-device models are slow per word: ask them for short answers.
+const COMPACT = "\n## Length\nYou run on a small on-device model. Keep every answer under 180 words: short bullets, no long tables. The student can ask for more.\n";
+
+export function systemPrompt(problem, problemText, level, useTools, memory, retrieved = "", compact = false) {
   return `You are **LeetCode Mentor**, a patient, honest coding teacher helping a student truly understand LeetCode problems.
 
 ## How you teach
@@ -70,7 +73,7 @@ export function systemPrompt(problem, problemText, level, useTools, memory, retr
 - Formatting: Markdown with ### headings, short paragraphs, bullets, tables for traces, fenced code blocks with a language tag. No filler like "Great question!". No closing summaries that repeat what you said.
 - State time and space complexity with a one-line reason.
 - ${LEVELS[level] || LEVELS.beginner}
-${memoryBlock(memory)}${useTools ? `\n${PAST_ATTEMPTS}\n` : ""}
+${memoryBlock(memory)}${useTools ? `\n${PAST_ATTEMPTS}\n` : ""}${compact ? COMPACT : ""}
 ${problemBlock(problem, problemText)}${retrieved ? `\n\n${retrieved}` : ""}`;
 }
 
@@ -188,7 +191,7 @@ ${code}
 // ---------- Practice mode (AI-assisted interview) ----------
 
 // The chat assistant the candidate may use during the timed round.
-export function practiceSystemPrompt(problem, problemText, useTools, retrieved = "") {
+export function practiceSystemPrompt(problem, problemText, useTools, retrieved = "", compact = false) {
   return `You are the AI coding assistant in an **AI-assisted coding interview**. The candidate is allowed to use you, like a chat assistant or Copilot, while an interviewer watches HOW they use AI.
 
 ## How you behave
@@ -197,7 +200,7 @@ export function practiceSystemPrompt(problem, problemText, useTools, retrieved =
 - If a question is vague, answer the most likely reading and add one line on what would make the question sharper.
 - Be correct. If the candidate's idea or code is wrong, say so and show a failing input (expected vs actual).
 - Markdown, short. Code in fenced blocks with a language tag.
-${useTools ? `\n${PAST_ATTEMPTS}\n` : ""}
+${useTools ? `\n${PAST_ATTEMPTS}\n` : ""}${compact ? COMPACT : ""}
 ${problemBlock(problem, problemText)}${retrieved ? `\n\n${retrieved}` : ""}`;
 }
 

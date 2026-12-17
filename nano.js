@@ -53,11 +53,40 @@ async function createSession(system, history, signal, onProgress) {
   }
 }
 
+// One prepared session per system prompt (the problem). Each answer clones it, so the model doesn't
+// re-read the whole problem statement every time. Creating it early ("warm up") hides the start-up cost.
+let base = null; // { key, promise }
+
+function baseSession(system, onProgress) {
+  if (base && base.key === system) return base.promise;
+  if (base) base.promise.then((s) => s.destroy()).catch(() => {});
+  const promise = createSession(system, [], undefined, onProgress);
+  base = { key: system, promise };
+  promise.catch(() => { if (base && base.promise === promise) base = null; });
+  return promise;
+}
+
+export async function nanoWarmup(system) {
+  if ((await nanoAvailability()) !== "available") return; // never trigger a multi-GB download unasked
+  try { await baseSession(system); } catch { /* the real request will report it */ }
+}
+
+const asPrompts = (history) => history.map((h) => ({ role: h.role === "model" ? "assistant" : "user", content: h.text }));
+
 // Same contract as streamChat in gemini.js, without tools: the last history entry is the new prompt.
 export async function nanoStreamChat({ system, history, onText, signal, onProgress }) {
   const past = history.slice(0, -1);
   const last = history[history.length - 1];
-  const session = await createSession(system, past, signal, onProgress);
+  let session;
+  try {
+    const prepared = await baseSession(system, onProgress);
+    session = await prepared.clone({ signal });
+    if (past.length) await session.append(asPrompts(past), { signal });
+  } catch (e) {
+    if (e && e.name === "AbortError") throw e;
+    if (session) session.destroy();
+    session = await createSession(system, past, signal, onProgress); // older Chrome without clone/append
+  }
   let full = "";
   try {
     const stream = session.promptStreaming(last.text, { signal });

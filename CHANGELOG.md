@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.1 (2026-12-17)
+
+### Changed
+- Much more room for the chat. Mode tabs moved into the header and the language picker into the composer. Once a conversation starts, the problem card shrinks to one line and the 8 actions become a single row: icons in the side panel with names in tooltips, icons with names in wide windows. On a 750 px tall window the chat now starts at about 150 px instead of about 550 px.
+- A "Thinking · Ns" timer shows until the first words arrive.
+
+### Faster on-device answers
+- Gemini Nano keeps one prepared session per problem and clones it for every answer, so it no longer re-reads the whole statement each time. The session is warmed up in the background when a problem opens (only if the model is already downloaded).
+- Retrieved notes are sent with the question instead of in the system prompt, so the system prompt stays the same for the whole problem.
+- On-device answers are asked to stay under about 180 words and get 2 retrieved notes instead of 4.
+
 ## 2.2.0 (2026-12-17)
 
 ### Added

@@ -5,7 +5,7 @@ import {
 import { listModels, pickDefaultModel, DEFAULT_MODEL, SUBMISSION_TOOLS } from "./gemini.js";
 import { chat, json, needsKey, supportsTools, resolveProvider, providerLabel } from "./ai.js";
 import { testConnection } from "./openai.js";
-import { nanoAvailability } from "./nano.js";
+import { nanoAvailability, nanoWarmup } from "./nano.js";
 import {
   LANGS, MODES, systemPrompt, starterSnippet, problemBlock,
   practiceSystemPrompt, feedbackSystemPrompt, feedbackPrompt, SCORECARD_SCHEMA,
@@ -77,6 +77,12 @@ function renderMarkdown(el, text) {
 function hideWelcome() {
   $("welcome").hidden = true;
   $("practice-welcome").hidden = true;
+  document.body.classList.add("compact");
+}
+
+// Compact layout whenever the visible chat has messages.
+function updateCompact() {
+  document.body.classList.toggle("compact", !inProfile() && !!$("chat").querySelector(".msg"));
 }
 
 function addBubble(role, text) {
@@ -152,6 +158,7 @@ function renderHistory() {
   const empty = !$("chat").querySelector(".msg");
   $("welcome").hidden = inPractice() || !empty;
   $("practice-welcome").hidden = !inPractice() || !empty;
+  updateCompact();
   const last = $("chat").lastElementChild;
   if (history.length && last) last.scrollIntoView({ block: "start" });
 }
@@ -174,7 +181,10 @@ function renderProblem() {
 }
 
 function updateHintButton() {
-  $("btn-hint").querySelector("span").textContent = state.hintLevel > 4 ? "All hints used" : `Hint ${state.hintLevel}`;
+  const label = state.hintLevel > 4 ? "All hints used" : `Hint ${state.hintLevel}`;
+  $("btn-hint").querySelector("span").textContent = label;
+  $("btn-hint").title = `${label}: one hint at a time, up to 4`;
+  $("btn-hint").dataset.n = state.hintLevel > 4 ? "" : state.hintLevel;
 }
 
 function setBusy(busy) {
@@ -301,6 +311,14 @@ async function loadProblem(tabId, slug, preset) {
   updateHintButton();
   updateLangNote();
   renderPractice();
+  warmUp();
+}
+
+// On-device AI: prepare the model with this problem in the background, so the first answer starts sooner.
+function warmUp() {
+  if (!state.problem || resolveProvider(state.settings) !== "nano") return;
+  const memory = state.settings.useMemory !== false ? state.memory : "";
+  nanoWarmup(systemPrompt(state.problem, state.problemText, state.settings.level, false, memory, "", true));
 }
 
 async function saveChat() {
@@ -449,8 +467,17 @@ async function send(text, label, useTools = false, rag = {}) {
   const memory = state.settings.useMemory !== false ? state.memory : "";
   let sources = [];
 
+  // "Thinking · 3s" until the first words arrive, so a slow model doesn't look stuck.
+  const started = Date.now();
+  bubble.innerHTML = '<span class="thinking">Thinking…</span>';
+  const ticker = setInterval(() => {
+    const th = bubble.querySelector(".thinking");
+    if (th) th.textContent = `Thinking · ${Math.round((Date.now() - started) / 1000)}s`;
+  }, 1000);
+
   let latest = "", queued = false;
   const onText = (t) => {
+    clearInterval(ticker);
     latest = t;
     if (queued) return;
     queued = true;
@@ -463,14 +490,19 @@ async function send(text, label, useTools = false, rag = {}) {
   };
 
   try {
-    const found = await retrieve({ question: rag.question || text, mode: rag.mode, hintLevel: rag.hintLevel });
+    const compact = resolveProvider(state.settings) === "nano";
+    const found = await retrieve({ question: rag.question || text, mode: rag.mode, hintLevel: rag.hintLevel, k: compact ? 2 : 4 });
     sources = found.sources;
+    // Retrieved notes travel with the question, not in the system prompt: the system prompt then stays the
+    // same for the whole problem, so the on-device model can reuse its prepared session (much faster).
+    const turns = history.slice(-MAX_HISTORY).map(({ role, text }) => ({ role, text }));
+    if (found.context) turns[turns.length - 1] = { role: "user", text: `${found.context}\n\n---\n\n${text}` };
     const full = await chat({
       settings: state.settings,
       system: practice
-        ? practiceSystemPrompt(state.problem, state.problemText, withTools, found.context)
-        : systemPrompt(state.problem, state.problemText, state.settings.level, withTools, memory, found.context),
-      history: history.slice(-MAX_HISTORY).map(({ role, text }) => ({ role, text })),
+        ? practiceSystemPrompt(state.problem, state.problemText, withTools, "", compact)
+        : systemPrompt(state.problem, state.problemText, state.settings.level, withTools, memory, "", compact),
+      history: turns,
       onText,
       signal: state.controller.signal,
       tools: withTools ? SUBMISSION_TOOLS : null,
@@ -497,6 +529,7 @@ async function send(text, label, useTools = false, rag = {}) {
     }
     return false;
   } finally {
+    clearInterval(ticker);
     bubble.classList.remove("streaming");
     state.controller = null;
     setBusy(false);
@@ -604,6 +637,7 @@ function setView(view) {
   renderPractice();
   if (view === "profile") loadStats();
   renderHistory();
+  updateCompact();
 }
 
 function renderPractice() {

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LeetCode Mentor",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "AI mentor for LeetCode: hints, animated dry runs, code review, mock interviews and a study plan. Gemini or on-device AI.",
   "permissions": [
     "sidePanel",

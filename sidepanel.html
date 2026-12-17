@@ -56,8 +56,13 @@
   <header class="top">
     <div class="brand">
       <span class="logo">LM</span>
-      <span>LeetCode Mentor</span>
+      <span class="brand-name">LeetCode Mentor</span>
     </div>
+    <nav class="tabs" aria-label="Mode">
+      <button id="view-tutor" data-view="tutor" class="active" type="button" title="Tutor"><svg class="i"><use href="#i-cap"/></svg><span>Tutor</span></button>
+      <button id="view-practice" data-view="practice" type="button" title="Practice"><svg class="i"><use href="#i-timer"/></svg><span>Practice</span></button>
+      <button id="view-profile" data-view="profile" type="button" title="Profile"><svg class="i"><use href="#i-chart"/></svg><span>Profile</span></button>
+    </nav>
     <div class="top-actions">
       <button id="provider-pill" class="pill" type="button" title="Model in use (change in Settings)"></button>
       <button id="btn-theme" class="icon" type="button" title="Toggle light / dark"><svg class="i"><use href="#i-sun"/></svg></button>
@@ -65,13 +70,6 @@
       <button id="btn-settings" class="icon" type="button" title="Settings"><svg class="i"><use href="#i-settings"/></svg></button>
     </div>
   </header>
-
-  <!-- Mode switch -->
-  <nav class="tabs" aria-label="Mode">
-    <button id="view-tutor" data-view="tutor" class="active" type="button"><svg class="i"><use href="#i-cap"/></svg>Tutor</button>
-    <button id="view-practice" data-view="practice" type="button"><svg class="i"><use href="#i-timer"/></svg>Practice</button>
-    <button id="view-profile" data-view="profile" type="button"><svg class="i"><use href="#i-chart"/></svg>Profile</button>
-  </nav>
 
   <!-- Problem card -->
   <section id="problem" class="problem">
@@ -118,10 +116,6 @@
       <button data-mode="visualize" type="button" class="feature" title="Animated dry run of the solution"><svg class="i"><use href="#i-play-circle"/></svg>Visualize</button>
       <button data-mode="trace" type="button" class="feature" title="Replay your code step by step"><svg class="i"><use href="#i-bug"/></svg>Trace</button>
     </section>
-    <div class="lang-row">
-      <label>Language <select id="lang"></select></label>
-      <span id="lang-note" class="muted small"></span>
-    </div>
   </div>
 
   <!-- Practice mode controls -->
@@ -180,7 +174,12 @@
       <button id="btn-send" class="send" type="button" title="Send (Enter)"><svg class="i"><use href="#i-send"/></svg></button>
       <button id="btn-stop" class="send stop" type="button" title="Stop" hidden><svg class="i"><use href="#i-stop"/></svg></button>
     </div>
-    <div class="hint-line small muted">Enter to send · Shift+Enter for a new line</div>
+    <div class="composer-meta">
+      <label class="lang-pick" title="Language for code answers"><svg class="i"><use href="#i-code"/></svg><select id="lang"></select></label>
+      <span id="lang-note" class="muted small"></span>
+      <span class="grow"></span>
+      <span class="hint-line">Enter to send · Shift+Enter new line</span>
+    </div>
   </footer>
 
   <!-- Settings -->
