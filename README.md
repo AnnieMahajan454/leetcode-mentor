@@ -1,6 +1,6 @@
 # LeetCode Mentor
 
-An AI mentor for LeetCode that teaches instead of just answering: step-by-step hints, **animated dry runs** of the solution or of *your* code, an agent that reads your past submissions, **AI-assisted mock interviews** with a scorecard, and a **personal study plan** with long-term memory of your weak spots. Answers are grounded with **RAG** over a curated knowledge base of 34 DSA patterns, retrieved by hybrid search (BM25 + Gemini embeddings + topic tags). It runs on the Gemini API (free key) or **fully on-device** with Chrome's built-in Gemini Nano.
+An AI mentor for LeetCode that teaches instead of just answering: step-by-step hints, **animated dry runs** of the solution or of *your* code, an agent that reads your past submissions, **AI-assisted mock interviews** with a scorecard, and a **personal study plan** with long-term memory of your weak spots. Answers are grounded with **RAG** over a curated knowledge base of 34 DSA patterns, retrieved by hybrid search (BM25 + Gemini embeddings + topic tags). It runs on **your own self-hosted API** (an open-source model behind a FastAPI gateway, in [server/](server/)), on the Gemini API (free key), or **fully on-device** with Chrome's built-in Gemini Nano.
 
 **Live demo: [anniemahajan454.github.io/leetcode-mentor](https://anniemahajan454.github.io/leetcode-mentor/)** (click *try a sample* to see a dry run without a key)
 
@@ -13,6 +13,14 @@ An AI mentor for LeetCode that teaches instead of just answering: step-by-step h
 | Visualize: animated dry run | Agent: reads your submissions | Skill profile and study plan |
 |---|---|---|
 | ![Animated dry run](assets/visualize.png) | ![Tutor with tool-call chips](assets/tutor-agent.png) | ![Skill profile](assets/profile.png) |
+
+## What's new in 2.2: your own API
+
+- **[server/](server/)**: a self-hosted, OpenAI-compatible **Mentor API**. A FastAPI gateway (API keys, per-key rate limits, size limits, CORS, pinned model, health check) runs in front of **llama.cpp** serving **Qwen2.5-Coder** (open weights, GGUF).
+- **Deploy free** on Hugging Face Spaces (Docker, CPU basic), or run it locally with Docker or Ollama. No third-party AI account is needed.
+- **Every feature works on it**: streaming answers, the tool-calling agent (OpenAI `tools` format), and structured output through `response_format: json_schema`, which llama.cpp enforces with a grammar.
+- **Extension:** Settings → Model provider → **My own API**, with URL, key and *Test connection*. Chrome asks for permission to contact that one host (`optional_host_permissions`).
+- **Tests:** 8 gateway tests (pytest, with a fake model server) and 5 client tests. An end-to-end run (fake model → real gateway → extension UI) covered hints with tool calls, Visualize, Practice grading and key rejection.
 
 ## What's new in 2.1: RAG
 
@@ -189,7 +197,9 @@ Full policy: [PRIVACY.md](PRIVACY.md).
 manifest.json     extension config (Manifest V3)
 background.js     opens the side panel on icon click
 sidepanel.*       the UI: Tutor, Practice and Profile views, settings, web mode
-ai.js             provider router: Gemini API or on-device Gemini Nano
+ai.js             provider router: your own API, Gemini API or on-device Gemini Nano
+openai.js         client for OpenAI-compatible APIs (your server): streaming, tool calls, JSON schema
+server/           the self-hosted Mentor API: FastAPI gateway + llama.cpp + open model (Docker, HF Spaces)
 gemini.js         Gemini client: streaming, agent loop, tool declarations, JSON output
 nano.js           Chrome Prompt API client and schema conversion
 rag.js            RAG: chunking, BM25, Gemini embeddings, fusion, prompt context

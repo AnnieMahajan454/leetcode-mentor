@@ -193,10 +193,24 @@
           <select id="s-provider">
             <option value="auto">Auto: Gemini API if a key is saved, else on-device</option>
             <option value="gemini">Gemini API (best quality, reads your submissions)</option>
+            <option value="custom">My own API (self-hosted open model)</option>
             <option value="nano">On-device Gemini Nano (free, offline, private)</option>
           </select>
         </label>
         <p id="s-nano" class="muted small"></p>
+
+        <div id="s-custom" hidden>
+          <label>API URL
+            <input id="s-curl" placeholder="https://your-space.hf.space  or  http://localhost:7860" autocomplete="off" />
+          </label>
+          <label>API key
+            <input id="s-ckey" type="password" placeholder="lm_…" autocomplete="off" />
+          </label>
+          <div class="row"><button id="s-ctest" type="button">Test connection</button><span id="s-cstatus" class="small muted"></span></div>
+          <p class="muted small">Run the Mentor API from <code>server/</code> on a free Hugging Face Space or your own computer. Your prompts go only to that server.</p>
+        </div>
+
+        <div id="s-gemini">
 
         <label>Gemini API key
           <input id="s-key" type="password" placeholder="Paste your free key" autocomplete="off" />
@@ -210,6 +224,7 @@
           </div>
         </label>
         <p class="muted small">Flash models explain best on the free tier. Pick Flash-Lite if you hit rate limits.</p>
+        </div>
       </div>
 
       <div class="group">

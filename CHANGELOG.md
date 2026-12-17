@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.0 (2026-12-17)
+
+### Added
+- `server/`: self-hosted Mentor API. FastAPI gateway with API keys, per-key rate limits, size and token caps, CORS and a pinned model, in front of llama.cpp serving Qwen2.5-Coder 1.5B (GGUF). Dockerfile for Hugging Face Spaces, docker-compose, and an Ollama option. 8 pytest tests with a fake model server.
+- "My own API" provider in the extension (`openai.js`): OpenAI-compatible streaming, tool calls for the submissions agent, `json_schema` structured output, Test connection, and a per-host permission request.
+
+### Fixed
+- Settings opened on every start for users without a Gemini key, even when another provider was set up.
+
 ## 2.1.0 (2026-12-17)
 
 ### Added

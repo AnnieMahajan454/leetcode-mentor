@@ -4,6 +4,7 @@ import {
 } from "./leetcode.js";
 import { listModels, pickDefaultModel, DEFAULT_MODEL, SUBMISSION_TOOLS } from "./gemini.js";
 import { chat, json, needsKey, supportsTools, resolveProvider, providerLabel } from "./ai.js";
+import { testConnection } from "./openai.js";
 import { nanoAvailability } from "./nano.js";
 import {
   LANGS, MODES, systemPrompt, starterSnippet, problemBlock,
@@ -43,6 +44,7 @@ const state = {
   settings: {
     provider: "auto", apiKey: "", model: "", level: "beginner", lang: "auto",
     useSubmissions: true, useMemory: true, useRag: true, proxyUrl: "", theme: "dark",
+    customUrl: "", customKey: "",
   },
   tabId: null, slug: null, problem: null, problemText: "",
   history: [], hintLevel: 1, editorLang: null, controller: null, loading: false,
@@ -194,8 +196,8 @@ function showError(msg) {
 }
 
 function updateProviderPill() {
-  const nano = resolveProvider(state.settings) === "nano";
-  $("provider-pill").textContent = nano ? "on-device" : modelName().replace(/^gemini-/, "");
+  const p = resolveProvider(state.settings);
+  $("provider-pill").textContent = p === "nano" ? "on-device" : p === "custom" ? "own api" : modelName().replace(/^gemini-/, "");
   $("provider-pill").title = `Model in use: ${providerLabel(state.settings)} (change in Settings)`;
 }
 
@@ -888,12 +890,52 @@ async function openSettings() {
   $("s-rag").checked = ragOn();
   updateRagStatus();
   $("s-proxy").value = state.settings.proxyUrl || "";
+  $("s-curl").value = state.settings.customUrl || "";
+  $("s-ckey").value = state.settings.customKey || "";
+  $("s-cstatus").textContent = "";
+  showProviderFields();
   $("s-theme").value = state.settings.theme === "light" ? "light" : "dark";
   setModelOptions([], modelName());
   setStatus(needsKey(state.settings) ? "Add your free Gemini API key, or choose the on-device model." : "");
   $("settings").hidden = false;
   $("s-nano").textContent = "Checking on-device AI…";
   $("s-nano").textContent = NANO_TEXT[await nanoAvailability()] || "";
+}
+
+function showProviderFields() {
+  const p = $("s-provider").value;
+  $("s-custom").hidden = p !== "custom" && !(p === "auto" && $("s-curl").value);
+  $("s-gemini").hidden = p === "custom" || p === "nano";
+  $("s-nano").hidden = p === "custom" || p === "gemini";
+}
+
+// The extension may only call hosts it has permission for: ask for the API's origin once (needs a click).
+async function allowOrigin(url) {
+  if (WEB || !chrome.permissions) return true;
+  let origin;
+  try { origin = `${new URL(url).origin}/*`; } catch { return false; }
+  try {
+    if (await chrome.permissions.contains({ origins: [origin] })) return true;
+    return await chrome.permissions.request({ origins: [origin] });
+  } catch {
+    return false;
+  }
+}
+
+async function testCustom() {
+  const url = $("s-curl").value.trim();
+  if (!url) return ($("s-cstatus").textContent = "Add the URL first.");
+  $("s-cstatus").textContent = "Connecting…";
+  $("s-cstatus").className = "small muted";
+  try {
+    if (!(await allowOrigin(url))) throw new Error("Permission to contact this URL was not granted.");
+    const model = await testConnection(url, $("s-ckey").value.trim());
+    $("s-cstatus").textContent = `Connected ✓ ${model}`;
+    $("s-cstatus").className = "small ok";
+  } catch (e) {
+    $("s-cstatus").textContent = e.message;
+    $("s-cstatus").className = "small err";
+  }
 }
 
 async function loadModelList() {
@@ -919,6 +961,9 @@ async function saveSettings() {
   }
   const provider = $("s-provider").value;
   if (provider === "gemini" && !key) return setStatus("The Gemini API needs a key. Paste one, or pick the on-device model.", "err");
+  const customUrl = $("s-curl").value.trim().replace(/\/+$/, "");
+  if (provider === "custom" && !customUrl) return setStatus("Add your API's URL first.", "err");
+  if (customUrl && !(await allowOrigin(customUrl))) return setStatus("Chrome needs permission to contact your API. Press Save again and choose Allow.", "err");
   state.settings = {
     provider,
     apiKey: key,
@@ -928,6 +973,8 @@ async function saveSettings() {
     useSubmissions: $("s-subs").checked,
     useMemory: $("s-memory").checked,
     useRag: $("s-rag").checked,
+    customUrl,
+    customKey: $("s-ckey").value.trim(),
     proxyUrl: $("s-proxy").value.trim().replace(/\/+$/, ""),
     theme: $("s-theme").value,
   };
@@ -975,6 +1022,8 @@ function bind() {
   $("s-cancel").onclick = () => ($("settings").hidden = true);
   $("s-load").onclick = loadModelList;
   $("s-save").onclick = saveSettings;
+  $("s-provider").onchange = showProviderFields;
+  $("s-ctest").onclick = testCustom;
   $("lang").onchange = updateLangNote;
   document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
   $("pr-start").onclick = startPractice;
@@ -1011,5 +1060,5 @@ function bind() {
   else await refreshProblem();
   if (state.view === "profile") { loadStats(); renderProfileView(); }
   // First run: no key and no on-device model means nothing can answer yet, so show Settings.
-  if (!WEB && !state.settings.apiKey && (needsKey(state.settings) || (await nanoAvailability()) === "unavailable")) openSettings();
+  if (!WEB && (needsKey(state.settings) || (resolveProvider(state.settings) === "nano" && (await nanoAvailability()) === "unavailable"))) openSettings();
 })();

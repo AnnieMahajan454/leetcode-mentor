@@ -1,6 +1,6 @@
 {
   "name": "leetcode-mentor",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "AI mentor for LeetCode: hints, animated dry runs, code review, AI-assisted mock interviews and a personal study plan.",
   "type": "module",

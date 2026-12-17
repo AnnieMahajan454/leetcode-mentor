@@ -214,7 +214,9 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .row { display: flex; gap: 6px; align-items: center; }
 .row select { flex: 1; font-weight: 400; background: var(--bg); }
 .row.end { justify-content: flex-end; margin-top: 12px; }
-#s-status.ok { color: var(--easy); } #s-status.err { color: var(--danger); }
+#s-status.ok, #s-cstatus.ok { color: var(--easy); } #s-status.err, #s-cstatus.err { color: var(--danger); }
+#s-custom .row { margin-top: 8px; }
+#s-ctest { flex: none; white-space: nowrap; }
 
 /* ---------- practice ---------- */
 .practice { padding: 6px 12px 10px; border-bottom: 1px solid var(--border); }

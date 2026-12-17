@@ -1,0 +1,10 @@
+# Run the Mentor API on your own computer:  docker compose up --build
+# Then use http://localhost:7860 as the API URL in LeetCode Mentor's Settings.
+services:
+  mentor-api:
+    build: .
+    ports: ["7860:7860"]
+    env_file: .env
+    volumes: ["models:/srv/models"]   # keeps the downloaded model between restarts
+volumes:
+  models:
